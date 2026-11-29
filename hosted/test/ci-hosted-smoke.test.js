@@ -1,47 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 /*
- * Holds CI hosted-smoke skip/run decisions and the local login gate to
+ * Holds the hosted-smoke-login gate and sheet-backed password loader to
  * observable behavior. Network and make are mocked; no live secrets.
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ciSmokeDecision, main as ciMain } from "../scripts/ci-hosted-smoke.js";
 import { headerIndex, loadTestAccount, pickSecretRow, SECRET_NAME, DEFAULT_TEST_EMAIL } from "../scripts/secrets-sheet-password.js";
 import { signedInPassed, runHostedSmokeLogin, smokeBases } from "../scripts/run-hosted-smoke-login.js";
 import { parseArgs, pickRun, runIsDone, runSucceeded } from "../scripts/wait-for-publish-workflow.js";
 
 const HEADER = ["Environment", "Provider", "Type", "User", "Secret", "Secret Name", "Purpose"];
-
-test("ciSmokeDecision skips when the token is missing or blank", () => {
-  const skip = ciSmokeDecision(undefined);
-  assert.equal(skip.run, false);
-  assert.match(skip.notice, /local gate is required/);
-  assert.equal(ciSmokeDecision("").run, false);
-  assert.equal(ciSmokeDecision("  ").run, false);
-});
-
-test("ciSmokeDecision runs when a token is present", () => {
-  assert.deepEqual(ciSmokeDecision("tok"), { run: true });
-});
-
-test("ci main exits 0 and does not spawn make when the token is unset", async () => {
-  const lines = [];
-  let spawned = 0;
-  const code = await new Promise((resolve) => {
-    ciMain({
-      env: {},
-      spawnImpl: () => {
-        spawned += 1;
-        return { on() {} };
-      },
-      write: (l) => lines.push(l),
-      exit: (c) => resolve(c),
-    });
-  });
-  assert.equal(code, 0);
-  assert.equal(spawned, 0);
-  assert.ok(lines.some((l) => l.startsWith("::notice::") && /local gate is required/.test(l)));
-});
 
 test("pickSecretRow reads the named Secret and User cells", () => {
   const rows = [

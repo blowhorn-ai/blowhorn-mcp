@@ -5,14 +5,13 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
-- Release: `make cut-release MIN_CLOUD_VERSION=...` waits for `publish.yml`
-  (npm, MCP Registry, both gateway deploys, Cloud version floor) and then
-  runs `make hosted-smoke-login` locally against production and staging with
-  the test account's headless sign-in. The password is read from the Secrets
-  spreadsheet into the environment only, never a GitHub secret or a file. CI
-  hosted smoke is skipped when `SMOKE_HOSTED_*` is unset, with a notice that
-  the local gate is required. A red local smoke means the release is failed
-  and must be fixed. Procedure: `.agents/skills/cut-release/SKILL.md`.
+- Release: `publish.yml` runs signed-in hosted smoke against production and
+  staging after deploy, using repo secrets `BLOWHORN_MCP_TEST_PASSWORD` and
+  `BLOWHORN_MCP_TEST_EMAIL` (sourced from the Secrets spreadsheet, never
+  printed). A missing password or a red smoke fails the release. A manual
+  `hosted-smoke.yml` workflow can run the same gate anytime.
+  `make cut-release` waits for that workflow; local `make hosted-smoke-login`
+  is optional. Procedure: `.agents/skills/cut-release/SKILL.md`.
 
 ## 1.2.0
 

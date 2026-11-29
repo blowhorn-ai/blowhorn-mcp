@@ -93,12 +93,12 @@ hosted-check: hosted/node_modules/@modelcontextprotocol/sdk/package.json
 hosted-smoke: hosted/node_modules/@modelcontextprotocol/sdk/package.json
 	cd hosted && node scripts/smoke-hosted.js
 
-## hosted-smoke-login: the local release gate. Runs the live smoke against
-## production and staging with the test account's headless sign-in
-## (test+mcp@blowhorn.ai). The password is read from the Secrets spreadsheet
-## into the environment only, or used from BLOWHORN_MCP_TEST_PASSWORD if it
-## is already set. It is never written to disk, logged, or stored as a
-## GitHub secret. A failure means the release is failed; do not recut.
+## hosted-smoke-login: live smoke against production and staging with the
+## test account's headless sign-in (test+mcp@blowhorn.ai). The password is
+## used from BLOWHORN_MCP_TEST_PASSWORD if it is already set, otherwise
+## read from the Secrets spreadsheet into the environment only. It is never
+## written to disk or logged. CI runs this after deploy (repo secrets);
+## locally it is optional. A red smoke in CI fails the release; do not recut.
 hosted-smoke-login: hosted/node_modules/@modelcontextprotocol/sdk/package.json
 	@node hosted/scripts/run-hosted-smoke-login.js
 
@@ -151,8 +151,7 @@ endif
 ## extensions gallery reads releases, and the tag must equal gemini-extension.json's version.
 ## Deploy and publish are not this target: run make cut-release, or make publish
 ## after this, so one publish.yml run does npm, the registry, the gateway
-## deploy and the Cloud version floor. Signed-in hosted smoke is the local
-## gate in make cut-release, not a required GitHub secret.
+## deploy, the Cloud version floor, and signed-in hosted smoke.
 release: check
 	$(REQUIRE_PLAIN_VERSION)
 	@test -z "$$(git status --porcelain)" || { echo "release: the working tree is not clean"; exit 1; }
@@ -172,22 +171,22 @@ endif
 
 ## publish: start publish.yml for $(VERSION) (needs the $(TAG) release).
 ## That workflow publishes npm and the MCP Registry, deploys the hosted
-## gateway to production and staging, and checks Cloud's version against
-## MIN_CLOUD_VERSION. Hosted smoke in that workflow runs only when
-## SMOKE_HOSTED_* is already present; otherwise it skips and the local
-## gate in make cut-release (make hosted-smoke-login) is required.
+## gateway to production and staging, checks Cloud's version against
+## MIN_CLOUD_VERSION, and runs make hosted-smoke-login (test-account
+## headless sign-in; repo secrets BLOWHORN_MCP_TEST_PASSWORD and
+## BLOWHORN_MCP_TEST_EMAIL). A red smoke fails the release.
 ## MIN_CLOUD_VERSION is required. MIN_STAGING_CLOUD_VERSION is optional.
 publish:
 	$(REQUIRE_PLAIN_VERSION)
 	gh workflow run publish.yml --repo $(REPO) --ref master -f version=$(VERSION) -f min_cloud_version=$(MIN_CLOUD_VERSION) $(if $(strip $(MIN_STAGING_CLOUD_VERSION)),-f min_staging_cloud_version=$(MIN_STAGING_CLOUD_VERSION),)
 	@echo "publish: started; follow it with: gh run watch --repo $(REPO)"
 
-## cut-release: tag and create the GitHub release, start publish.yml, wait
-## for it, then run the local hosted-smoke-login gate against production
-## and staging. A red local smoke means the release is failed and must be
-## fixed; do not recut the published version. MIN_CLOUD_VERSION is required.
+## cut-release: tag and create the GitHub release, start publish.yml, and
+## wait for it (npm, registry, both deploys, Cloud floor, and hosted smoke).
+## Local make hosted-smoke-login is optional after that. A red CI smoke
+## means the release is failed and must be fixed; do not recut the published
+## version. MIN_CLOUD_VERSION is required.
 cut-release: release
 	@started=$$(date -u +%Y-%m-%dT%H:%M:%SZ); \
 	$(MAKE) publish VERSION=$(VERSION) MIN_CLOUD_VERSION=$(MIN_CLOUD_VERSION) MIN_STAGING_CLOUD_VERSION=$(MIN_STAGING_CLOUD_VERSION) && \
-	node hosted/scripts/wait-for-publish-workflow.js --repo $(REPO) --version $(VERSION) --since $$started && \
-	$(MAKE) hosted-smoke-login
+	node hosted/scripts/wait-for-publish-workflow.js --repo $(REPO) --version $(VERSION) --since $$started

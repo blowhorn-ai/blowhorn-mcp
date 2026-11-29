@@ -3,9 +3,9 @@ name: cut-release
 description: >-
   Cut a blowhorn-mcp release: bump and changelog, GitHub tag vX.Y.Z, npm,
   MCP Registry server.json (remote-only), hosted gateway deploy to production
-  and staging with healthz, Cloud version verification in publish.yml, then
-  a local hosted-smoke-login gate (test-account sign-in; password from the
-  Secrets spreadsheet, never a GitHub secret). Use when the user asks
+  and staging with healthz, Cloud version verification, and signed-in hosted
+  smoke in one publish.yml run (test-account sign-in; repo secrets from the
+  Secrets spreadsheet, never printed). Use when the user asks
   to cut or publish an MCP release, ship blowhorn-mcp, publish to npm or the
   MCP Registry, or deploy the hosted gateway as part of a release. Never cut
   a desktop DMG. Supersedes any step that publishes npm or the registry
@@ -24,8 +24,7 @@ and deploys the Worker.
 
 The one front door is `make cut-release MIN_CLOUD_VERSION=X.Y.Z` on an
 up-to-date `master` after the version bump has merged. That tags `vX.Y.Z`,
-starts `.github/workflows/publish.yml`, waits for it, then runs the local
-signed-in smoke gate. The workflow:
+starts `.github/workflows/publish.yml`, and waits for it. The workflow:
 
 1. Confirms production Cloud's `/api/system/version` is at least
    `MIN_CLOUD_VERSION` (the check script owns the URL;
@@ -38,21 +37,20 @@ signed-in smoke gate. The workflow:
    when `packages` is present, every entry's version must equal the release.
 4. Deploys the hosted gateway to production and staging
    (`hosted-deploy.yml`), each with `/healthz` and the deployment check.
-5. Re-checks the Cloud version floor. Hosted smoke in CI runs only when
-   `SMOKE_HOSTED_*` is already present; otherwise it skips with a notice
-   that the local gate is required. Do not store the test password or an
-   MCP token as a GitHub secret.
+5. Re-checks the Cloud version floor, then runs `make hosted-smoke-login`:
+   initialize and `tools/list` through `https://mcp.blowhorn.ai` and
+   `https://mcp-staging.blowhorn.ai` with the test account's headless
+   sign-in (`test+mcp@blowhorn.ai`). The password and email come from repo
+   secrets `BLOWHORN_MCP_TEST_PASSWORD` and `BLOWHORN_MCP_TEST_EMAIL`,
+   sourced from the Secrets spreadsheet and never printed. A missing
+   password or a red smoke means the release is failed and must be fixed;
+   do not recut the published version. Audience and token validation are
+   unchanged.
 
-Then, on the maintainer machine, `make cut-release` runs
-`make hosted-smoke-login`: initialize and `tools/list` through
-`https://mcp.blowhorn.ai` and `https://mcp-staging.blowhorn.ai` with the
-test account's headless sign-in (`test+mcp@blowhorn.ai`). The password is
-read from the shared Secrets spreadsheet (secret name
-`BLOWHORN_MCP_TEST_PASSWORD`) into the environment only, or used from
-`BLOWHORN_MCP_TEST_PASSWORD` if it is already set. It is never written to
-disk, logged, or stored in GitHub. A red local smoke means the release is
-failed and must be fixed; do not recut the published version. Audience and
-token validation are unchanged.
+The same smoke can be run anytime with the `hosted-smoke.yml`
+workflow_dispatch (default: both origins). Local `make hosted-smoke-login`
+is optional; if the password is not already in the environment, it is read
+from the Secrets spreadsheet into the environment only.
 
 There is no desktop path here. Never run Blowhorn's `make release`,
 `make desktop-release` or `desktop/scripts/release-mac.mjs`. The stdio
@@ -113,22 +111,27 @@ make cut-release MIN_CLOUD_VERSION=1.0.394
 `MIN_CLOUD_VERSION` is required; there is no default. `make publish` alone
 is the resume path when the GitHub release already exists:
 `make publish MIN_CLOUD_VERSION=1.0.394`. Follow the run with
-`gh run watch --repo blowhorn-ai/blowhorn-mcp`, then run
-`make hosted-smoke-login` (the local gate is still required). A maintainer
-may need to approve the `npm` environment before the publish job starts.
+`gh run watch --repo blowhorn-ai/blowhorn-mcp`. A maintainer may need to
+approve the `npm` environment before the publish job starts. Local
+`make hosted-smoke-login` is optional. To re-run only the smoke, dispatch
+`.github/workflows/hosted-smoke.yml`.
 
-The signed-in smoke is a local gate, not a GitHub secret. Do not put the
-test password or an MCP token in GitHub secrets; the test password lives
-only in the Secrets spreadsheet. `make hosted-smoke-login` reads
-`BLOWHORN_MCP_TEST_PASSWORD` from that sheet at run time (Application
-Default Credentials) into the environment only. If the password is already
-in the environment, that value is used and the sheet is not read. If
-neither is available, the gate fails with a pointer to export the password
-from the sheet into the environment (never a file).
+Repo secrets the verify job and `hosted-smoke.yml` need (never print them,
+never commit them):
+
+- `BLOWHORN_MCP_TEST_PASSWORD`: the test account password, sourced from
+  the Secrets spreadsheet (secret name `BLOWHORN_MCP_TEST_PASSWORD`).
+  Required. A missing secret fails the release; the signed-in path is
+  not skipped.
+- `BLOWHORN_MCP_TEST_EMAIL`: the test account email
+  (`test+mcp@blowhorn.ai`). When unset, the smoke script uses that
+  default email.
+- `SMOKE_HOSTED_ORGANIZATION_ID`: optional. When unset, `tools/call` is
+  skipped; initialize and `tools/list` still run and must pass.
 
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are the existing deploy
-secrets. This workflow does not create or rotate any secret, and it does
-not add smoke tokens.
+secrets. Do not store an MCP token as a smoke secret; headless sign-in
+is the path CI uses. This workflow does not create or rotate any secret.
 
 ## Resume
 
@@ -140,12 +143,13 @@ not add smoke tokens.
 - Cloud is below the floor: do not rerun until Cloud meets it, or pass a
   floor that the current Cloud already meets when the release does not
   depend on a newer Cloud.
-- Local hosted smoke failed, or signed-in initialize and `tools/list` did
-  not pass: the release is failed. Fix the cause and re-run
-  `make hosted-smoke-login`. Do not recut the published version. Do not
-  store a token or the test password in GitHub secrets to work around it.
-- CI skipped hosted smoke: expected when `SMOKE_HOSTED_*` is unset. The
-  local gate is still required.
+- Hosted smoke failed, or signed-in initialize and `tools/list` did not
+  pass: the release is failed. Fix the cause and re-run the smoke with
+  `hosted-smoke.yml` or `make publish` for the same version. Do not recut
+  the published version.
+- Smoke failed on a missing `BLOWHORN_MCP_TEST_PASSWORD` secret: add the
+  secret from the Secrets spreadsheet, then resume with `make publish` or
+  dispatch `hosted-smoke.yml`. Never print the password.
 - Never recut a published version to retry a later step under a new tag.
 
 ## What NOT to do
@@ -159,7 +163,8 @@ not add smoke tokens.
 - Do not hand-edit `server.json`.
 - Do not invent a second release workflow that omits deploy or verification.
 - Do not print tokens, passwords or the test account.
-- Do not store the test password or an MCP token in GitHub secrets.
+- Do not store an MCP token as a smoke secret; CI uses headless sign-in
+  with `BLOWHORN_MCP_TEST_PASSWORD`.
 
 ## Report every release
 
@@ -173,7 +178,7 @@ time, without "want to know?" questions:
   `https://mcp-staging.blowhorn.ai`, with healthz and the workflow run URL
 - Cloud versions seen versus `MIN_CLOUD_VERSION` (and the staging floor
   when one was set)
-- Hosted smoke: the local `make hosted-smoke-login` result on both origins
+- Hosted smoke: the CI `make hosted-smoke-login` result on both origins
   (pass, or that the release is failed and must be fixed)
 - Whether Blowhorn Engineering and Instinct were notified that Rust
   `blowhorn mcp-server` work should ride the next desktop cut

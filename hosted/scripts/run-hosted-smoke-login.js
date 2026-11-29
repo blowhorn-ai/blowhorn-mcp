@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: Apache-2.0
 /*
- * Local release gate: run the live hosted smoke against every public origin
- * in schemas/deployments.json (production and staging) with the test
- * account's headless sign-in. The password comes from loadTestAccount: the
- * environment if already set, otherwise the Secrets spreadsheet, and stays
- * in this process's environment only. Nothing is written to disk. Tokens
+ * Live hosted smoke against every public origin in schemas/deployments.json
+ * (production and staging) with the test account's headless sign-in. The
+ * password comes from loadTestAccount: the environment if already set
+ * (CI repo secrets), otherwise the Secrets spreadsheet, and stays in this
+ * process's environment only. Nothing is written to disk or logged. Tokens
  * are not minted or stored. A failure means the release is failed and must
- * be fixed; do not recut a published version.
+ * be fixed; do not recut a published version. CI runs this after deploy;
+ * locally it is optional.
  *
  *   make hosted-smoke-login
  *   node hosted/scripts/run-hosted-smoke-login.js
