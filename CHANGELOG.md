@@ -5,6 +5,13 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Launcher: runs only the Blowhorn app's engine binary (`blowhorn mcp-server`),
+  never an interpreter: `~/.local/bin/blowhorn-mcp`, then the `binary` the app
+  records in `engine.json`, then the bundle's own `blowhorn`. The Python routes
+  are gone, and so is the `blowhorn_setup_incomplete` refusal they needed. An
+  app older than Blowhorn 2.18.1 has no binary that serves and is refused with
+  `blowhorn_mcp_server_missing` and the way to update (minimum app version
+  2.18.1, was 1.61.0) (blowhorn-ai/blowhorn#1640).
 - Release: `publish.yml` runs signed-in hosted smoke against production and
   staging after deploy, using repo secrets `BLOWHORN_MCP_TEST_PASSWORD` and
   `BLOWHORN_MCP_TEST_EMAIL` (sourced from the Secrets spreadsheet, never
