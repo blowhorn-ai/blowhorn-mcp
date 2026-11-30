@@ -3,8 +3,24 @@
 All notable changes to this repo. Versions are the `blowhorn-mcp` npm
 launcher's, which every listing file follows.
 
-## Unreleased
+## 3.0.0
 
+The major version follows Blowhorn 3.0, the first app whose engine holds no
+Python. The launcher starts every Blowhorn from 2.18.1 on, as before; versions
+2.x of this package were never published.
+
+- Launcher: the engine record's `binary` is the front door. A current app
+  records the engine binary it runs (EngineRecord version 2), and the
+  launcher runs that binary's `blowhorn mcp-server`. Before this, the
+  launcher worked the binary out from the recorded `checkout`, which finds
+  nothing in an engine home that holds only the Rust engine, so a person with
+  such an app and no app-written `~/.local/bin/blowhorn-mcp` got
+  `blowhorn_mcp_server_missing`. A record from an older app, which names no
+  binary, and a named binary that is no longer there, resolve from the
+  checkout as they did. A named binary that cannot serve is still a clear
+  error, never another engine.
+- Launcher: the vendored `lib/EngineRecord.schema.json` is version 2, which
+  names `binary` and no interpreter.
 - Hosted smoke: `getConnections` pages are held to a contract, a
   `statusSummary` counted over the same filtered set as `connections` and
   `totalCount` when `kind`, `status` or `type` is set (blowhorn-mcp#70). A

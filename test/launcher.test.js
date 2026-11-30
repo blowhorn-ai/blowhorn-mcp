@@ -47,7 +47,7 @@ function appBundleWithFrontDoor(appsDir) {
   return engine;
 }
 
-/** engine.json as the app writes it. Reads need a checkout string (EngineRecord). */
+/** engine.json as the app writes it. Reads need a checkout string (EngineRecord); a current app also names its `binary`. */
 function engineRecord(home, record) {
   write(path.join(home, "Library", "Application Support", "Blowhorn", "engine.json"), JSON.stringify(record));
 }
@@ -110,6 +110,43 @@ test("engine.json: runs the recorded checkout's Rust blowhorn mcp-server", () =>
   const server = L.resolveServer(["--version"], { env: { PATH: NO_BLOWHORN_PATH }, home, applicationsDirs: [scratch()] });
   assert.strictEqual(server.file, door);
   assert.deepStrictEqual(server.args, ["mcp-server", "--version"]);
+});
+
+test("engine.json: runs the binary a current record names, in an engine home that holds no Python and no engine folder", () => {
+  const home = scratch();
+  const checkout = scratch();
+  const bundle = scratch();
+  const door = stubFrontDoor(path.join(bundle, "Blowhorn.app", "Contents", "Resources", "engine", "bin", "blowhorn"));
+  write(path.join(path.dirname(path.dirname(door)), "RUST_ENGINE"), "");
+  engineRecord(home, { version: 2, checkout, binary: door });
+  const r = run(["--list-tools"], { HOME: home }, "ping\n");
+  assert.strictEqual(r.status, 6);
+  assert.strictEqual(r.stdout, "argv:mcp-server --list-tools\nBLOWHORN_MCP_CLI:unset\nping\n");
+  assert.strictEqual(r.stderr, "");
+});
+
+test("engine.json: the binary a record names wins over the checkout's own build, and one that is gone falls back to it", () => {
+  const checkout = checkoutWithFrontDoor();
+  const built = path.join(fs.realpathSync(checkout), "engine", "rust", "target", "release", "blowhorn");
+  const named = stubFrontDoor(path.join(scratch(), "bin", "blowhorn"));
+  for (const [binary, want] of [[named, named], [path.join(scratch(), "gone", "blowhorn"), built], ["", built]]) {
+    const home = scratch();
+    engineRecord(home, { version: 2, checkout, binary });
+    const server = L.resolveServer([], { env: { PATH: NO_BLOWHORN_PATH }, home, applicationsDirs: [scratch()] });
+    assert.strictEqual(server.file, want, server.error);
+    assert.deepStrictEqual(server.args, ["mcp-server"]);
+  }
+});
+
+test("engine.json: a named binary that has no mcp-server is a clear error, never the checkout's build or the bundle", () => {
+  const home = scratch();
+  const apps = scratch();
+  appBundleWithFrontDoor(apps);
+  const checkout = checkoutWithFrontDoor();
+  engineRecord(home, { version: 2, checkout, binary: oldFrontDoor(path.join(scratch(), "bin", "blowhorn")) });
+  const server = L.resolveServer([], { env: { PATH: NO_BLOWHORN_PATH }, home, applicationsDirs: [apps] });
+  assert.strictEqual(server.file, undefined);
+  assert.match(server.error, /code: blowhorn_mcp_server_missing/);
 });
 
 test("engine.json: a BLOWHORN_MCP_CLI the user set reaches the recorded server as given", () => {

@@ -10,11 +10,13 @@
  * Where it looks, first match wins:
  *   1. ~/.local/bin/blowhorn-mcp, the launcher the app writes (never this
  *      npm launcher, never a node script);
- *   2. the engine the app recorded in ~/Library/Application Support/Blowhorn/engine.json
- *      (its `checkout`, as EngineRecord names that field). The front door is
- *      the same one the desktop app resolves (`frontDoorBinary`):
- *      `<checkout>/engine/rust/target/release/blowhorn` for a source checkout,
- *      or `bin/blowhorn` for a bundled engine (BUNDLED_ENGINE at the code root);
+ *   2. the engine the app recorded in ~/Library/Application Support/Blowhorn/engine.json.
+ *      A current record names the engine's `binary` (EngineRecord version 2),
+ *      and that is the front door. A record from an older app names only its
+ *      `checkout`, and the front door is the one that app resolved
+ *      (`frontDoorBinary`): `<checkout>/engine/rust/target/release/blowhorn`
+ *      for a source checkout, or `bin/blowhorn` for a bundled engine
+ *      (BUNDLED_ENGINE at the code root);
  *   3. the app bundle: /Applications/Blowhorn.app, then ~/Applications/Blowhorn.app
  *      (the order the app-written shim uses). Its own `blowhorn` command serves
  *      MCP (`blowhorn mcp-server`) and is also the command every tool call runs.
@@ -49,16 +51,19 @@ const FRONT_DOOR_BUNDLED = path.join("bin", "blowhorn");
 const ENGINE_RECORD_REL = path.join("Library", "Application Support", "Blowhorn", "engine.json");
 
 /**
- * The checkout the app recorded in engine.json, or null when the file is
- * missing or is not a record. The field name comes from EngineRecord
- * (`checkout`); reads are lenient (a record that names a checkout still
- * reads, even if other required write fields are absent), matching
- * desktop/src/main/engine-record.ts.
+ * The engine the app recorded in engine.json, `{ checkout, binary }`, or null
+ * when the file is missing or is not a record. The field names come from
+ * EngineRecord (`checkout`, `binary`); reads are lenient (a record that names
+ * a checkout still reads, even if other required write fields are absent),
+ * matching desktop/src/main/engine-record.ts. `binary` is null for a record
+ * an older app wrote, which named no binary.
  */
-function recordedCheckout(home) {
-  const checkoutProp = ENGINE_RECORD_SCHEMA.properties && ENGINE_RECORD_SCHEMA.properties.checkout;
-  if (!checkoutProp || checkoutProp.type !== "string" || !(ENGINE_RECORD_SCHEMA.required || []).includes("checkout")) {
-    throw new Error("lib/EngineRecord.schema.json no longer names checkout as a required string");
+function recordedEngine(home) {
+  for (const field of ["checkout", "binary"]) {
+    const prop = ENGINE_RECORD_SCHEMA.properties && ENGINE_RECORD_SCHEMA.properties[field];
+    if (!prop || prop.type !== "string" || !(ENGINE_RECORD_SCHEMA.required || []).includes(field)) {
+      throw new Error(`lib/EngineRecord.schema.json no longer names ${field} as a required string`);
+    }
   }
   const record = path.join(home, ENGINE_RECORD_REL);
   let doc;
@@ -73,7 +78,7 @@ function recordedCheckout(home) {
   } catch {
     return null;
   }
-  return doc.checkout;
+  return { checkout: doc.checkout, binary: typeof doc.binary === "string" && doc.binary ? doc.binary : null };
 }
 
 /**
@@ -135,9 +140,12 @@ function mcpServerMissing(detail) {
 function resolveServer(argv, { env = process.env, home = os.homedir(), applicationsDirs = ["/Applications", path.join(home, "Applications")], self = __filename } = {}) {
   const shim = findInstalledLauncher([path.join(home, ".local", "bin", "blowhorn-mcp")], self);
   if (shim) return { file: shim, args: argv, env };
-  const checkout = recordedCheckout(home);
-  if (checkout) {
-    const door = servingFrontDoor(frontDoorBinary(checkout), env);
+  const engine = recordedEngine(home);
+  if (engine) {
+    const { checkout } = engine;
+    // The binary the record names, when it is there to run; else the one an older app resolved from the checkout.
+    const recorded = engine.binary && isExecutable(engine.binary) ? engine.binary : null;
+    const door = servingFrontDoor(recorded || frontDoorBinary(checkout), env);
     if (door) return { file: door, args: ["mcp-server", ...argv], env };
     const record = path.join(home, ENGINE_RECORD_REL);
     return mcpServerMissing(`the engine recorded in ${record} (${checkout}) has no blowhorn mcp-server`);
