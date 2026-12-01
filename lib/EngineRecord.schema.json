@@ -8,7 +8,7 @@
   "required": [
     "version",
     "checkout",
-    "python",
+    "binary",
     "logDir",
     "bundle",
     "appVersion",
@@ -17,15 +17,15 @@
   ],
   "properties": {
     "version": {
-      "description": "The record format version; 1 today.",
+      "description": "The record format version; 2 since the record names the engine's binary instead of an interpreter.",
       "type": "integer"
     },
     "checkout": {
       "description": "The checkout (or the bundled engine's writable home) the service runs the engine from.",
       "type": "string"
     },
-    "python": {
-      "description": "The interpreter the service runs.",
+    "binary": {
+      "description": "The engine's binary the service runs (`<binary> service run`), the Rust\n`blowhorn`: the app's own engine's `bin/blowhorn`, or a checkout's\nengine/rust/target/release/blowhorn. No interpreter is recorded; the\nbinary hands what it still hands to Python to its own.",
       "type": "string"
     },
     "logDir": {
