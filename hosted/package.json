@@ -15,7 +15,7 @@
     "test": "node --import ./test/support/register.js --test test/*.test.js"
   },
   "devDependencies": {
-    "@cfworker/json-schema": "4.1.6",
+    "@cfworker/json-schema": "4.1.7",
     "@modelcontextprotocol/sdk": "1.32.2",
     "wrangler": "4.168.0",
     "yaml": "2.9.1"
