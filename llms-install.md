@@ -17,12 +17,16 @@ keeping any servers already there:
 {
   "mcpServers": {
     "blowhorn": {
+      "type": "streamableHttp",
       "url": "https://mcp.blowhorn.ai",
       "disabled": false
     }
   }
 }
 ```
+
+Keep `"type": "streamableHttp"`. Without it Cline uses its older SSE
+transport, which this server does not speak, and never connects.
 
 The URL is `https://mcp.blowhorn.ai`. `https://mcp.blowhorn.ai/mcp` still works. Do not add an `env` entry
 for a password or token: Blowhorn needs none, and tool results never carry
@@ -92,7 +96,8 @@ there is no hosted tool to approve or post. The limits and every error code, `me
 
 ## If it does not connect
 
-- Check the URL in `cline_mcp_settings.json` is `https://mcp.blowhorn.ai`.
+- Check the URL in `cline_mcp_settings.json` is `https://mcp.blowhorn.ai`
+  and the entry has `"type": "streamableHttp"`.
 - Finish the sign-in Cline opened. A password does not go in the config.
 - Look at the `blowhorn` server's error in Cline's MCP Servers view.
 - Setup guide: <https://blowhorn.ai/docs/how-to/set-up/connect-mcp-client/>

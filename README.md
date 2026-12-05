@@ -44,18 +44,13 @@ hosted server:
 
 ### Claude Desktop
 
-In `~/Library/Application Support/Claude/claude_desktop_config.json`:
+Add it as a custom connector. Open Customize, then Connectors, choose Add,
+then Add custom connector, and enter `https://mcp.blowhorn.ai`. Sign in with
+your Blowhorn account when Claude asks. On a Team or Enterprise plan, an
+owner adds the connector first under Organization settings, then Connectors.
 
-```json
-{
-  "mcpServers": {
-    "blowhorn": {
-      "type": "http",
-      "url": "https://mcp.blowhorn.ai"
-    }
-  }
-}
-```
+Do not put it in `claude_desktop_config.json`. That file only starts local
+commands, and Claude Desktop skips an entry with a URL and no command.
 
 ### Cursor and Grok Bot
 

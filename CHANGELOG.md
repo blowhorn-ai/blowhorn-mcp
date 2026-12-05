@@ -5,6 +5,14 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Docs: the README sets up Claude Desktop with a custom connector under
+  Connectors, not a `claude_desktop_config.json` entry. Claude Desktop skips
+  an entry with a URL and no command in that file.
+
+- Docs: the Cline entry in `llms-install.md` sets
+  `"type": "streamableHttp"`. Without it Cline falls back to its legacy SSE
+  transport, which the hosted server does not speak.
+
 - Hosted smoke: `mcp-get-landing` and `mcp-get-landing-root` ignore a
   Cloudflare Insights beacon the blowhorn.ai zone may append to the HTML.
   The Worker's page still has no script, and the CSP still does not allow
