@@ -49,6 +49,18 @@ test("hosted/ is exempt only from the Cloud origin hostname rule", () => {
   }
 });
 
+test("the launcher core and its tests may name an OS; the bin, the docs and hosted/ may not claim one", () => {
+  const brokenIn = (file, line) => rulesFor(file).filter(([, re]) => re.test(line)).map(([rule]) => rule);
+  const claim = "no Windows or Linux support claims: macOS only";
+  for (const file of ["lib/launcher-common.js", "test/launcher-common.test.js"]) {
+    assert.deepStrictEqual(brokenIn(file, "On Windows a program is <name>.exe"), [], file);
+    assert.ok(brokenIn(file, "Ask Casey").length, file);
+  }
+  for (const file of ["bin/blowhorn-mcp.js", "README.md", "hosted/src/index.js", "lib/sub/x.js", "lib/notes.md"]) {
+    assert.deepStrictEqual(brokenIn(file, "Runs on Windows"), [claim], file);
+  }
+});
+
 const listing = {
   minimumAppVersion: "1.2.3",
   longDescription: "Requires Blowhorn 1.2.3 or later.",

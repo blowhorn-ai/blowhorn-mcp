@@ -71,10 +71,20 @@ const LOCAL_ONLY_RULES = [
   "no cloud.blowhorn.ai: the server runs locally",
 ];
 
+/**
+ * The launcher core and its tests handle each OS by name (blowhorn-ai/blowhorn#4703:
+ * the blowhorn-axi launcher that shares the core runs on Windows). Naming a platform
+ * in code is not a support claim, so that one rule is lifted there; the README,
+ * the listings, the skill and the bin's messages are still held to it.
+ */
+const PLATFORM_CODE = /^(lib|test)\/[^/]+\.js$/;
+const PLATFORM_CLAIM_RULE = "no Windows or Linux support claims: macOS only";
+
 /** The RULES `file` is held to. */
 function rulesFor(file) {
   if (RULE_FILES.includes(file)) return RULES.slice(0, 2);
   if (file.startsWith("hosted/")) return RULES.filter(([rule]) => !LOCAL_ONLY_RULES.includes(rule));
+  if (PLATFORM_CODE.test(file)) return RULES.filter(([rule]) => rule !== PLATFORM_CLAIM_RULE);
   return RULES;
 }
 
