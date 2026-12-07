@@ -35,7 +35,7 @@ to Blowhorn, do that. The `blowhorn` server should show as connected in
 Cline's MCP Servers view, with its tools listed.
 
 <!-- BEGIN GENERATED hosted-tools:summary: scripts/generate.js writes this from hosted/schemas/hosted-mcp-tools.json; edit that file and run make generate -->
-At Cloud 1.0.405 and later the hosted server lists 14 tools. Ten read: `listContentItems`, `getContentItem`, `getEvents`, `getConnections`, `listSchedules`, `getScheduleById`, `getPlatformSessions`, `getMediaAssetQuota`, `listMediaAssets` and `getMediaAsset`. Four write: `insertContentItem`, `updateContentItem`, `createMediaAsset` and `completeMediaAsset` need the `content:write` scope. [Tools](https://github.com/blowhorn-ai/blowhorn-mcp#tools) lists what each does and the scope each names.
+At Cloud 1.0.412 and later the hosted server lists 15 tools. Eleven read: `listContentItems`, `getContentItem`, `getEvents`, `getConnections`, `listSchedules`, `getScheduleById`, `getPlatformSessions`, `getChromeProfileMappings`, `getMediaAssetQuota`, `listMediaAssets` and `getMediaAsset`. Four write: `insertContentItem`, `updateContentItem`, `createMediaAsset` and `completeMediaAsset` need the `content:write` scope. [Tools](https://github.com/blowhorn-ai/blowhorn-mcp#tools) lists what each does and the scope each names.
 <!-- END GENERATED hosted-tools:summary -->
 
 The content writes save content, which goes out on the person's own schedule

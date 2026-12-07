@@ -1,15 +1,25 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: Apache-2.0
 /*
- * Compares a live Cloud /api/system/version payload to a minimum version.
- * Production reports production-vX.Y.Z; staging reports staging-N or, while it
- * tracks its moving head, staging-latest. The
- * default URL is production Cloud. This script is the only place this
+ * Compares production Cloud's live /api/system/version to a minimum version,
+ * and reads the version strings both environments report.
+ *
+ * Production reports production-vX.Y.Z, and those order its builds.
+ *
+ * Staging reports staging-<label>. The label is whatever the build was stamped
+ * with when it was deployed there: the number of the pull request it previews
+ * (staging-6477), a release name, or "latest". It names the build and orders
+ * nothing: the preview of pull request 6477 can be built after, and from newer
+ * code than, the preview of pull request 6560. So staging has no minimum to
+ * compare, and this script refuses one. The hosted smoke checks what staging
+ * serves from its tools/list instead (expectedToolsForCloudVersion in
+ * hosted-tools.js).
+ *
+ * The default URL is production Cloud. This script is the only place this
  * repository names that version endpoint, so listing files and skills can
  * point here instead of repeating the hostname.
  *
  *   node hosted/scripts/check-cloud-version.js --min 1.0.394
- *   node hosted/scripts/check-cloud-version.js --kind staging --min 6547
  *
  * Exit 0 when the live version is at least the minimum, 1 otherwise.
  * Prints the live version and the verdict; never prints secrets.
@@ -20,31 +30,30 @@ import { fileURLToPath } from "node:url";
 const PRODUCTION_URL = "https://cloud.layer5.io/api/system/version";
 const STAGING_URL = "https://staging-cloud.layer5.io/api/system/version";
 
+/** Why staging takes no minimum, for every message that refuses one. */
+export const STAGING_HAS_NO_MINIMUM =
+  "staging has no minimum version: a staging build reports staging-<label>, where the label is the pull request it previews, a release name or latest, and a label orders no builds. The hosted smoke checks what staging serves";
+
 /**
- * Parse a Cloud version string of the kind's shape.
- * Production accepts production-vX.Y.Z or X.Y.Z and returns [major, minor, patch].
- * Staging accepts staging-N or N and returns [N], and staging-latest, which is the moving head of
- * staging and so newer than every numbered build: it returns [Infinity] and meets every numeric
- * floor. Only the full "staging-latest" is read; a bare "latest" is not a version.
- * Returns null when the string is not that kind.
+ * Parse a production Cloud version: production-vX.Y.Z or X.Y.Z, as [major, minor, patch].
+ * Returns null for anything else, a staging version included.
  */
-export function parseCloudVersion(kind, raw) {
-  const text = String(raw ?? "").trim();
-  if (kind === "production") {
-    const m = text.match(/^(?:production-v)?(\d+)\.(\d+)\.(\d+)$/);
-    if (!m) return null;
-    return [Number(m[1]), Number(m[2]), Number(m[3])];
-  }
-  if (kind === "staging") {
-    if (text === "staging-latest") return [Infinity];
-    const m = text.match(/^(?:staging-)?(\d+)$/);
-    if (!m) return null;
-    return [Number(m[1])];
-  }
-  return null;
+export function parseProductionVersion(raw) {
+  const m = String(raw ?? "").trim().match(/^(?:production-v)?(\d+)\.(\d+)\.(\d+)$/);
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
 }
 
-/** Compare two parsed versions of the same kind. Returns -1, 0 or 1. */
+/**
+ * The label of a staging Cloud version: what follows "staging-" (a pull request number, a release
+ * name or "latest"). Returns null when the string is not a staging version, so an unreadable one
+ * is never taken for a build. The label names a build; it never orders two of them.
+ */
+export function stagingBuildLabel(raw) {
+  const m = String(raw ?? "").trim().match(/^staging-([0-9A-Za-z][0-9A-Za-z._-]*)$/);
+  return m ? m[1] : null;
+}
+
+/** Compare two parsed production versions. Returns -1, 0 or 1. */
 export function compareCloudVersion(a, b) {
   const n = Math.max(a.length, b.length);
   for (let i = 0; i < n; i++) {
@@ -57,20 +66,19 @@ export function compareCloudVersion(a, b) {
 }
 
 /**
- * Verdict for a live payload against a minimum. `payload` is the JSON
+ * Verdict for a live production payload against a minimum. `payload` is the JSON
  * object from /api/system/version. Does not fetch.
  */
-export function assessCloudVersion({ kind, payload, min }) {
+export function assessCloudVersion({ payload, min }) {
   const liveRaw = payload && typeof payload === "object" ? payload.version : undefined;
-  const live = parseCloudVersion(kind, liveRaw);
-  const expected = parseCloudVersion(kind, min);
-  // A minimum is a build to reach, never the moving head: staging-latest would pass nothing but itself.
-  if (!expected || !expected.every(Number.isFinite)) {
+  const live = parseProductionVersion(liveRaw);
+  const expected = parseProductionVersion(min);
+  if (!expected) {
     return {
       ok: false,
       live: liveRaw,
       min,
-      message: `minimum '${min}' is not a ${kind} Cloud version (production is X.Y.Z or production-vX.Y.Z; staging is N or staging-N, and a minimum must be numeric)`,
+      message: `minimum '${min}' is not a production Cloud version (X.Y.Z or production-vX.Y.Z)`,
     };
   }
   if (liveRaw === undefined || liveRaw === "") {
@@ -81,7 +89,7 @@ export function assessCloudVersion({ kind, payload, min }) {
       ok: false,
       live: liveRaw,
       min,
-      message: `live version '${liveRaw}' is not a ${kind} Cloud version`,
+      message: `live version '${liveRaw}' is not a production Cloud version`,
     };
   }
   if (compareCloudVersion(live, expected) < 0) {
@@ -89,22 +97,23 @@ export function assessCloudVersion({ kind, payload, min }) {
       ok: false,
       live: liveRaw,
       min,
-      message: `Cloud ${kind} version ${liveRaw} is below the minimum ${min}`,
+      message: `Cloud production version ${liveRaw} is below the minimum ${min}`,
     };
   }
   return {
     ok: true,
     live: liveRaw,
     min,
-    message: `Cloud ${kind} version ${liveRaw} meets the minimum ${min}`,
+    message: `Cloud production version ${liveRaw} meets the minimum ${min}`,
   };
 }
 
+/** The version endpoint of `kind` ("staging", else production). */
 export function defaultUrl(kind) {
   return kind === "staging" ? STAGING_URL : PRODUCTION_URL;
 }
 
-/** Parse argv into { kind, min, url } or a usage error string. */
+/** Parse argv into { min, url } or a usage error string. */
 export function parseArgs(argv) {
   let kind = "production";
   let min;
@@ -123,18 +132,19 @@ export function parseArgs(argv) {
       return { error: `unknown argument: ${a}` };
     }
   }
-  if (kind !== "production" && kind !== "staging") {
-    return { error: `kind must be production or staging, not '${kind}'` };
+  if (kind === "staging") return { error: STAGING_HAS_NO_MINIMUM };
+  if (kind !== "production") {
+    return { error: `kind must be production, not '${kind}'` };
   }
   if (!min) return { error: "--min is required" };
-  return { kind, min, url: url || defaultUrl(kind) };
+  return { min, url: url || PRODUCTION_URL };
 }
 
-const USAGE = `usage: node hosted/scripts/check-cloud-version.js --min VERSION [--kind production|staging] [--url URL]
-  production default URL: ${PRODUCTION_URL}
-  staging default URL:    ${STAGING_URL}`;
+const USAGE = `usage: node hosted/scripts/check-cloud-version.js --min X.Y.Z [--url URL]
+  default URL: ${PRODUCTION_URL}
+  Production only: a staging version is a label and orders no builds, so staging takes no minimum.`;
 
-export async function checkCloudVersion({ kind, min, url, fetchImpl = globalThis.fetch } = {}) {
+export async function checkCloudVersion({ min, url, fetchImpl = globalThis.fetch } = {}) {
   const res = await fetchImpl(url, { redirect: "error" });
   if (!res.ok) {
     return { ok: false, live: undefined, min, message: `GET ${url} returned HTTP ${res.status}` };
@@ -145,7 +155,7 @@ export async function checkCloudVersion({ kind, min, url, fetchImpl = globalThis
   } catch {
     return { ok: false, live: undefined, min, message: `GET ${url} did not return JSON` };
   }
-  return assessCloudVersion({ kind, payload, min });
+  return assessCloudVersion({ payload, min });
 }
 
 async function main(argv = process.argv.slice(2), { write = (l) => process.stdout.write(`${l}\n`), fetchImpl = globalThis.fetch, exit = (c) => process.exit(c) } = {}) {

@@ -19,7 +19,7 @@ import { CallToolRequestSchema, GetPromptRequestSchema, ListPromptsRequestSchema
 import { DEFAULT_BASE } from "../src/proxy.js";
 import { LANDING_HEADERS, landingPage } from "../src/landing.js";
 import { AUTHORIZATION_SERVER, PRM_PATH, PRM_ROOT, PUBLIC_ORIGIN, protectedResourceMetadata } from "../src/metadata.js";
-import { TOOLS_CONTRACT, TOOL_SCOPES, WRITE_SCOPES, WRITE_TOOLS, describeWithoutScope, expectedToolsForCloudVersion, scopeOf } from "../scripts/hosted-tools.js";
+import { TOOLS_CONTRACT, TOOL_SCOPES, WRITE_SCOPES, WRITE_TOOLS, describeWithoutScope, expectedToolsForCloudVersion, floorVersionRequiring, scopeOf } from "../scripts/hosted-tools.js";
 import { toolsContractProblems } from "../scripts/tools-contract.js";
 import { BASE_SCOPES, CLIENT_NAME_PREFIX, ENV_NAMES, EXPECTED_TOOLS, MAX_LIST_PAGES, OPTIONAL_TOOLS, READ_TOOLS_CALLED, REDIRECT_URI, STAGING_ACCOUNT_UNPROVISIONED, SURFACE_CHANGE, USER_AGENT, WRONG_AUDIENCE_RESOURCE, judgeToolAnnotations, listAll, run, scopePlan } from "../scripts/smoke-hosted.js";
 
@@ -50,11 +50,24 @@ const U6_TOOLS = [...EXPECTED_TOOLS, "getPlatformSessions", "insertContentItem",
 const MEDIA_READ_TOOLS = ["getMediaAssetQuota", "listMediaAssets", "getMediaAsset"];
 const MEDIA_WRITE_TOOLS = ["createMediaAsset", "completeMediaAsset"];
 const MEDIA_TOOLS = [...U6_TOOLS, ...MEDIA_READ_TOOLS, ...MEDIA_WRITE_TOOLS];
+/**
+ * Production versions order builds, so each floor has a first production version. Staging versions are
+ * labels (the pull request a build previews, a release name or latest) that order nothing; the staging
+ * strings here are only labels the mock reports, and the tools it lists decide what staging is held to.
+ */
 const PRE_U6 = { production: "production-v1.0.396", staging: "staging-6559" };
 const U6 = { production: "production-v1.0.397", staging: "staging-6560" };
 /** The last build below the media floor, and the first at it. */
 const PRE_MEDIA = { production: "production-v1.0.404", staging: "staging-6567" };
 const MEDIA = { production: "production-v1.0.405", staging: "staging-6568" };
+/** The Chrome profile mappings floor: production 1.0.412 added getChromeProfileMappings. */
+const PRE_CHROME = { production: "production-v1.0.411" };
+const CHROME = { production: "production-v1.0.412" };
+const CHROME_TOOLS = [...U6_TOOLS.slice(0, U6_TOOLS.indexOf("getPlatformSessions") + 1), "getChromeProfileMappings", ...U6_TOOLS.slice(U6_TOOLS.indexOf("getPlatformSessions") + 1), ...MEDIA_READ_TOOLS, ...MEDIA_WRITE_TOOLS];
+/** The staging build of 2026-12-05: the preview of an older pull request, carrying newer code that served the fifteen. */
+const STAGING_PREVIEW = "staging-6477";
+/** Labels staging has reported; none says which tools a build serves. */
+const STAGING_LABELS = [STAGING_PREVIEW, "staging-6560", "staging-6568", "staging-9999", "staging-latest", "staging-v1.0.414"];
 const WRITE_GRANT = "openid offline_access content:read content:write";
 /** A Google resumable session URL: a one-file bearer grant that must never reach the output or carry a credential. */
 const SESSION_URL = "https://upload.example.test/upload/drive/v3/files?upload_id=session-secret-0123456789";
@@ -1011,7 +1024,7 @@ test("production Cloud does not use the staging password when the production pas
 
 const SIGNED_IN = { BLOWHORN_MCP_TOKEN: GOOD };
 
-test("the contract file: two floors above the pre-U6 set, getUser and getFeaturesByOrganization recorded as not yet served and never required", () => {
+test("the contract file: three floors above the pre-U6 set, getUser and getFeaturesByOrganization recorded as not yet served and never required", () => {
   const u6 = expectedToolsForCloudVersion("production", U6.production);
   assert.deepStrictEqual([...u6.required].sort(), [...U6_TOOLS].sort());
   assert.deepStrictEqual(u6.optional, []);
@@ -1019,20 +1032,40 @@ test("the contract file: two floors above the pre-U6 set, getUser and getFeature
   const media = expectedToolsForCloudVersion("production", MEDIA.production);
   assert.deepStrictEqual([...media.required].sort(), [...MEDIA_TOOLS].sort());
   assert.strictEqual(media.required.length, 14);
-  assert.deepStrictEqual(media.optional, []);
   assert.strictEqual(media.floor, "media");
-  // 1.0.397 to 1.0.404 and staging 6560 to 6567 are the U6 nine: not the pre-U6 six, and not yet the media tools.
+  const chrome = expectedToolsForCloudVersion("production", CHROME.production);
+  assert.deepStrictEqual([...chrome.required].sort(), [...CHROME_TOOLS].sort());
+  assert.strictEqual(chrome.required.length, 15);
+  assert.deepStrictEqual(chrome.optional, []);
+  assert.strictEqual(chrome.floor, "chrome-profile-mappings");
+  assert.strictEqual(chrome.chosenBy, "version");
+  // Production orders its builds: 1.0.397 to 1.0.404 are the nine, 1.0.405 to 1.0.411 the fourteen, 1.0.412 on the fifteen.
   for (const v of ["1.0.397", "production-v1.0.400", PRE_MEDIA.production]) assert.deepStrictEqual(expectedToolsForCloudVersion("production", v).required, u6.required, v);
-  for (const v of ["6560", U6.staging, "staging-6564", PRE_MEDIA.staging]) assert.deepStrictEqual(expectedToolsForCloudVersion("staging", v).required, u6.required, v);
+  for (const v of ["1.0.405", "production-v1.0.408", PRE_CHROME.production]) assert.deepStrictEqual(expectedToolsForCloudVersion("production", v).required, media.required, v);
+  for (const v of ["1.0.412", "production-v1.0.414", "production-v1.1.0", "production-v2.0.0"]) assert.deepStrictEqual(expectedToolsForCloudVersion("production", v).required, chrome.required, v);
   const below = expectedToolsForCloudVersion("production", PRE_U6.production);
   assert.strictEqual(below.floor, null);
   assert.deepStrictEqual([...below.required].sort(), [...EXPECTED_TOOLS].sort());
   assert.deepStrictEqual([...below.optional], [...OPTIONAL_TOOLS]);
-  for (const v of ["1.0.405", "production-v1.0.406", "production-v1.1.0", "production-v2.0.0"]) assert.deepStrictEqual(expectedToolsForCloudVersion("production", v).required, media.required, v);
-  for (const v of ["6568", MEDIA.staging, "staging-6569", "staging-latest"]) assert.deepStrictEqual(expectedToolsForCloudVersion("staging", v).required, media.required, v);
-  assert.strictEqual(expectedToolsForCloudVersion("staging", "staging-6559").floor, null);
+  // Staging's label orders nothing, so the list picks the set: any label gets the set its list equals.
+  for (const label of STAGING_LABELS) {
+    for (const [tools, floor] of [[CHROME_TOOLS, "chrome-profile-mappings"], [MEDIA_TOOLS, "media"], [U6_TOOLS, "U6"], [EXPECTED_TOOLS, null], [[...EXPECTED_TOOLS, ...OPTIONAL_TOOLS], null]]) {
+      const e = expectedToolsForCloudVersion("staging", label, [...tools].reverse());
+      assert.strictEqual(e.chosenBy, "list", label);
+      assert.strictEqual(e.matched, true, `${label} ${tools.length}`);
+      assert.strictEqual(e.floor, floor, `${label} ${tools.length}`);
+    }
+    // A list that is no recorded set is compared with the newest, and is not a match.
+    const none = expectedToolsForCloudVersion("staging", label, [...U6_TOOLS, "getMediaAsset"]);
+    assert.strictEqual(none.matched, false, label);
+    assert.strictEqual(none.floor, "chrome-profile-mappings", label);
+  }
+  // Production never picks by the list: a 1.0.411 build that lists the fifteen still expects the fourteen.
+  assert.deepStrictEqual(expectedToolsForCloudVersion("production", PRE_CHROME.production, CHROME_TOOLS).required, media.required);
+  assert.strictEqual(floorVersionRequiring("insertContentItem"), "1.0.397");
+  assert.strictEqual(floorVersionRequiring("getChromeProfileMappings"), "1.0.412");
   for (const name of ["getUser", "getFeaturesByOrganization"]) {
-    for (const v of [PRE_U6.production, U6.production, MEDIA.production]) {
+    for (const v of [PRE_U6.production, U6.production, MEDIA.production, CHROME.production]) {
       const e = expectedToolsForCloudVersion("production", v);
       assert.ok(![...e.required, ...e.optional].includes(name), `${name} is not required at ${v}`);
     }
@@ -1050,6 +1083,7 @@ test("the contract file: two floors above the pre-U6 set, getUser and getFeature
     listSchedules: "schedule:read",
     getScheduleById: "schedule:read",
     getPlatformSessions: "connections:read",
+    getChromeProfileMappings: "connections:read",
     insertContentItem: "content:write",
     updateContentItem: "content:write",
     getMediaAssetQuota: "content:read",
@@ -1062,8 +1096,8 @@ test("the contract file: two floors above the pre-U6 set, getUser and getFeature
   });
   assert.deepStrictEqual(WRITE_SCOPES, ["content:write"]);
   // Fail closed: no kind, no version and no unreadable version gets a list.
-  for (const [kind, version] of [["production", "garbage"], ["production", "staging-latest"], ["staging", undefined], ["staging", "latest"], ["staging", "staging-"], ["name", "6568"], ["other", "1.0.405"], [undefined, "1.0.405"]]) {
-    const e = expectedToolsForCloudVersion(kind, version);
+  for (const [kind, version] of [["production", "garbage"], ["production", "staging-latest"], ["production", "6568"], ["staging", undefined], ["staging", "latest"], ["staging", "staging-"], ["staging", "6568"], ["staging", "production-v1.0.414"], ["name", "6568"], ["other", "1.0.405"], [undefined, "1.0.405"]]) {
+    const e = expectedToolsForCloudVersion(kind, version, CHROME_TOOLS);
     assert.ok(e.error, `${kind} ${version}`);
     assert.strictEqual(e.required, undefined);
   }
@@ -1081,10 +1115,12 @@ test("the contract file rules: a served-false tool in a floor, floors out of ord
   assert.match(problems((c) => c.belowFloor.optional.push("getFeaturesByOrganization")), /belowFloor names getFeaturesByOrganization, which Cloud does not serve/);
   assert.match(problems((c) => c.floors[1].required.push("deleteEverything")), /floor media names deleteEverything, which is not an operation/);
   assert.match(problems((c) => (c.floors[1].production = "1.0.397")), /floor media production 1\.0\.397 is not above the floor before it/);
-  assert.match(problems((c) => (c.floors[1].staging = "staging-latest")), /does not match schemas\/hosted-mcp-tools\.schema\.json: #\/floors\/1\/staging/);
+  // A floor records production only: a staging label orders no builds, so the schema refuses a staging key, number or label alike.
+  for (const staging of ["6568", "staging-6568", "staging-latest"]) assert.match(problems((c) => (c.floors[1].staging = staging)), /does not match schemas\/hosted-mcp-tools\.schema\.json: #\/floors\/1: Property "staging" does not match additional properties schema/);
+  assert.match(problems((c) => (c.floors[1].production = "staging-6568")), /does not match schemas\/hosted-mcp-tools\.schema\.json: #\/floors\/1\/production/);
   assert.match(problems((c) => (c.floors[1].required = c.floors[1].required.filter((n) => n !== "insertContentItem"))), /floor media drops insertContentItem/);
-  assert.match(problems((c) => (c.floors[1].required = c.floors[1].required.filter((n) => n !== "getMediaAsset"))), /getMediaAsset is served but the highest floor \(media\) lists it/);
-  assert.match(problems((c) => delete c.operations.find((o) => o.name === "createMediaAsset").scope), /#\/operations\/12: Instance does not have required property "scope"/);
+  assert.match(problems((c) => (c.floors.at(-1).required = c.floors.at(-1).required.filter((n) => n !== "getChromeProfileMappings"))), /getChromeProfileMappings is served but the highest floor \(chrome-profile-mappings\) lists it/);
+  assert.match(problems((c) => delete c.operations.find((o) => o.name === "createMediaAsset").scope), /#\/operations\/13: Instance does not have required property "scope"/);
   assert.match(problems((c) => delete c.operations.find((o) => o.name === "getEvents").scope), /#\/operations\/2: Instance does not have required property "scope"/);
   assert.match(problems((c) => (c.operations.find((o) => o.name === "getEvents").scope = "events:write")), /read operation getEvents names scope "events:write", not a :read scope/);
   assert.match(problems((c) => (c.operations.find((o) => o.name === "createMediaAsset").scope = "content:read")), /write operation createMediaAsset names scope "content:read", not a :write scope/);
@@ -1120,14 +1156,20 @@ test("at the U6 floor a missing write tool or getPlatformSessions fails, and an 
   assert.match(noSelector.out, /FAIL mcp-token-tools-list: .*no organizationId on insertContentItem/);
 });
 
-test("below the U6 floor the write tools are extras and fail, on production and on staging", async (t) => {
+test("below the U6 floor the write tools are extras and fail on production; staging is held to the set its list is", async (t) => {
   const prod = await smoke(await production(t, { version: PRE_U6.production, tools: U6_TOOLS }), SIGNED_IN);
   assert.strictEqual(prod.code, 1);
   assert.match(prod.out, /FAIL mcp-token-tools-list: .*extra insertContentItem,updateContentItem/);
-  const stg = await smoke(await stagingCloud(t, { version: PRE_U6.staging, tools: U6_TOOLS }), { ...STAGING_ACCOUNT, BLOWHORN_MCP_TOKEN: GOOD, SMOKE_HOSTED_BASE: STAGING_ORIGIN });
-  assert.strictEqual(stg.status["mcp-token-tools-list"], "fail");
   const ok = await smoke(await production(t, { version: PRE_U6.production, tools: [...EXPECTED_TOOLS] }), SIGNED_IN);
   assert.strictEqual(ok.status["mcp-token-tools-list"], "pass");
+  // On staging the label says nothing: the nine are the U6 set under any label, and writes without the platform sessions read are no set.
+  const env = { ...STAGING_ACCOUNT, BLOWHORN_MCP_TOKEN: GOOD, SMOKE_HOSTED_BASE: STAGING_ORIGIN };
+  const nine = await smoke(await stagingCloud(t, { version: PRE_U6.staging, tools: U6_TOOLS }), env);
+  assert.strictEqual(nine.status["mcp-token-tools-list"], "pass", nine.out);
+  assert.match(nine.out, /Cloud staging staging-6559: the list is the U6 set, not the newest \(chrome-profile-mappings\)/);
+  const partial = await smoke(await stagingCloud(t, { version: PRE_U6.staging, tools: [...EXPECTED_TOOLS, "insertContentItem", "updateContentItem"] }), env);
+  assert.strictEqual(partial.status["mcp-token-tools-list"], "fail");
+  assert.match(partial.out, /the list is none of the recorded sets, compared here with the newest, chrome-profile-mappings/);
 });
 
 test("a Cloud version that cannot be fetched or parsed fails tools/list instead of loosening it", async (t) => {
@@ -1186,7 +1228,7 @@ test("media floor production Cloud: exactly the fourteen tools pass, and the nin
   assert.match(extra.out, /FAIL mcp-token-tools-list: .*extra updateMediaAsset/);
 });
 
-test("1.0.397 to 1.0.404 and staging 6560 to 6567 still list exactly the nine: the media tools are extras there", async (t) => {
+test("1.0.397 to 1.0.404 still list exactly the nine: the media tools are extras there", async (t) => {
   for (const version of [U6.production, PRE_MEDIA.production]) {
     const ok = await smoke(await production(t, { version, tools: U6_TOOLS }), SIGNED_IN);
     assert.strictEqual(ok.status["mcp-token-tools-list"], "pass", `${version}\n${ok.out}`);
@@ -1195,24 +1237,54 @@ test("1.0.397 to 1.0.404 and staging 6560 to 6567 still list exactly the nine: t
     assert.strictEqual(withMedia.code, 1);
     assert.match(withMedia.out, /FAIL mcp-token-tools-list: .*extra getMediaAssetQuota,listMediaAssets,getMediaAsset,createMediaAsset,completeMediaAsset/);
   }
-  const stg = await smoke(await stagingCloud(t, { version: PRE_MEDIA.staging, tools: MEDIA_TOOLS }), { ...STAGING_ACCOUNT, BLOWHORN_MCP_TOKEN: GOOD, SMOKE_HOSTED_BASE: STAGING_ORIGIN });
-  assert.strictEqual(stg.status["mcp-token-tools-list"], "fail");
 });
 
-test("staging-latest meets every numeric floor: the fourteen tools pass, and fewer fail", async (t) => {
+test("staging labels order nothing: each recorded set passes under any label, a list that is no set fails, and production never reads a staging label", async (t) => {
   const env = { ...STAGING_ACCOUNT, BLOWHORN_MCP_TOKEN: GOOD, SMOKE_HOSTED_BASE: STAGING_ORIGIN };
-  const ok = await smoke(await stagingCloud(t, { version: "staging-latest", tools: MEDIA_TOOLS }), env);
-  assert.strictEqual(ok.status["mcp-token-tools-list"], "pass", ok.out);
-  assert.match(ok.out, /Cloud staging staging-latest/);
-  const nine = await smoke(await stagingCloud(t, { version: "staging-latest", tools: U6_TOOLS }), env);
-  assert.strictEqual(nine.status["mcp-token-tools-list"], "fail");
-  assert.match(nine.out, /missing getMediaAssetQuota/);
-  const media = await smoke(await stagingCloud(t, { version: MEDIA.staging, tools: MEDIA_TOOLS }), env);
-  assert.strictEqual(media.status["mcp-token-tools-list"], "pass", media.out);
-  // staging-latest is a staging version only: production never reads it.
-  const prod = await smoke(await production(t, { version: "staging-latest", tools: MEDIA_TOOLS }), SIGNED_IN);
-  assert.strictEqual(prod.status["mcp-token-tools-list"], "fail");
-  assert.match(prod.out, /cannot tell which tools to expect/);
+  // The live case of 2026-12-05: staging-6477 served the fifteen, and failed while 6560 and 6568 were recorded as staging floors.
+  const preview = await smoke(await stagingCloud(t, { version: STAGING_PREVIEW, tools: CHROME_TOOLS }), env);
+  assert.strictEqual(preview.status["mcp-token-tools-list"], "pass", preview.out);
+  assert.match(preview.out, /PASS mcp-token-tools-list: [^\n]*\(Cloud staging staging-6477: the list is the chrome-profile-mappings set; a staging version orders no builds, so the list picks the set\)/);
+  for (const version of ["staging-9999", "staging-latest"]) {
+    const media = await smoke(await stagingCloud(t, { version, tools: MEDIA_TOOLS }), env);
+    assert.strictEqual(media.status["mcp-token-tools-list"], "pass", media.out);
+    assert.match(media.out, new RegExp(`Cloud staging ${version}: the list is the media set, not the newest \\(chrome-profile-mappings\\)`));
+  }
+  const extra = await smoke(await stagingCloud(t, { version: "staging-latest", tools: [...CHROME_TOOLS, "deleteEverything"] }), env);
+  assert.strictEqual(extra.status["mcp-token-tools-list"], "fail");
+  assert.match(extra.out, /FAIL mcp-token-tools-list: [^\n]*\(extra deleteEverything; Cloud staging staging-latest: the list is none of the recorded sets/);
+  const between = await smoke(await stagingCloud(t, { version: MEDIA.staging, tools: [...U6_TOOLS, "getMediaAsset"] }), env);
+  assert.strictEqual(between.status["mcp-token-tools-list"], "fail");
+  assert.match(between.out, /missing getChromeProfileMappings,getMediaAssetQuota,listMediaAssets,createMediaAsset,completeMediaAsset; Cloud staging staging-6568: the list is none of the recorded sets/);
+  // A staging label is never a production version.
+  for (const version of ["staging-latest", STAGING_PREVIEW]) {
+    const prod = await smoke(await production(t, { version, tools: CHROME_TOOLS }), SIGNED_IN);
+    assert.strictEqual(prod.status["mcp-token-tools-list"], "fail");
+    assert.match(prod.out, /cannot tell which tools to expect/);
+  }
+});
+
+test("Chrome profile mappings floor production Cloud: exactly the fifteen tools pass at 1.0.412 and later, and 1.0.405 to 1.0.411 still list exactly the fourteen", async (t) => {
+  for (const version of [CHROME.production, "production-v1.0.414"]) {
+    const ok = await smoke(await production(t, { version, tools: CHROME_TOOLS }), SIGNED_IN);
+    assert.strictEqual(ok.code, 0, `${version}\n${ok.out}`);
+    assert.ok(ok.out.includes(`PASS mcp-token-tools-list: tools/list 200 tools=${CHROME_TOOLS.join(",")} (Cloud production ${version})\n`), ok.out);
+    const fourteen = await smoke(await production(t, { version, tools: MEDIA_TOOLS }), SIGNED_IN);
+    assert.strictEqual(fourteen.code, 1, version);
+    assert.match(fourteen.out, /FAIL mcp-token-tools-list: .*\(missing getChromeProfileMappings; Cloud production /);
+  }
+  // The failure the scheduled smoke reported from 2026-12-04: the fifteen on a version the contract gave the fourteen.
+  for (const version of [MEDIA.production, PRE_CHROME.production]) {
+    const ok = await smoke(await production(t, { version, tools: MEDIA_TOOLS }), SIGNED_IN);
+    assert.strictEqual(ok.status["mcp-token-tools-list"], "pass", `${version}\n${ok.out}`);
+    const early = await smoke(await production(t, { version, tools: CHROME_TOOLS }), SIGNED_IN);
+    assert.strictEqual(early.code, 1, version);
+    assert.match(early.out, /FAIL mcp-token-tools-list: .*\(extra getChromeProfileMappings; Cloud production /);
+  }
+  // It acts in one organization, so Cloud must list it with organizationId, as it does getPlatformSessions.
+  const bare = { name: "getChromeProfileMappings", inputSchema: { type: "object", properties: { page: { type: "integer" } } } };
+  const noSelector = await smoke(await production(t, { version: CHROME.production, tools: [...MEDIA_TOOLS, bare] }), SIGNED_IN);
+  assert.match(noSelector.out, /FAIL mcp-token-tools-list: .*no organizationId on getChromeProfileMappings[;)]/);
 });
 
 test("the test account at the media floor: every write tool is refused with 403, the quota shows no Drive, and the upload is a named skip", async (t) => {

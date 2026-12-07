@@ -5,6 +5,30 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Hosted smoke: a new floor, production 1.0.412, expects 15 tools: the
+  read `getChromeProfileMappings` (scope `connections:read`), which must
+  take `organizationId`. The scheduled smoke had failed on production since
+  1.0.412 with `extra getChromeProfileMappings`. The generated tool tables
+  and counts follow from the contract.
+- Hosted smoke and release: staging has no floors and no minimum version.
+  Staging reports `staging-<label>`, where the label is the pull request the
+  deployed build previews, a release name or `latest`, and a label orders no
+  builds (a preview of an older pull request can carry newer code, as
+  `staging-6477` did). The smoke now requires staging's `tools/list` to
+  equal one of the recorded sets exactly and says which; production still
+  picks its set by version. The contract schema refuses a floor's `staging`
+  key, the floors table drops its staging column, `check-cloud-version.js`
+  is production only and refuses `--kind staging` with the reason, and
+  `MIN_STAGING_CLOUD_VERSION` (`make publish`, `make cut-release`) and
+  `publish.yml`'s `min_staging_cloud_version` input are gone.
+- Docs: the README gains a Muse entry under Connect with the steps checked
+  in the Muse app 15.1 on macOS (ask Muse in a chat to add a custom MCP
+  connector, Connect, sign in, allow); the directory listing stays planned
+  (blowhorn-mcp#104). "Tool results never carry secrets" was false for the
+  one-file upload URL `createMediaAsset` returns; the README and listing now
+  say results never carry passwords or sign-in tokens and treat that URL as
+  a grant.
+
 - Hosted gateway: a `resources/read` now spends the per-caller rate limit
   (60 a minute per token), sharing one budget with `tools/call`, because
   Cloud runs its own API routes for the caller to answer it

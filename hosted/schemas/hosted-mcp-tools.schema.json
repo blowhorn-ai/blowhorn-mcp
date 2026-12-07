@@ -72,11 +72,10 @@
     "floor": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "production", "staging", "required", "optional"],
+      "required": ["name", "production", "required", "optional"],
       "properties": {
         "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*$" },
-        "production": { "description": "The first production Cloud version (X.Y.Z) that lists this set.", "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
-        "staging": { "description": "The first staging Cloud build number that lists this set.", "type": "string", "pattern": "^[0-9]+$" },
+        "production": { "description": "The first production Cloud version (X.Y.Z) that lists this set. Floors record production only: a staging version is staging-<label>, the pull request a build previews, a release name or latest, and a label orders no builds.", "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
         "required": { "type": "array", "items": { "$ref": "#/$defs/toolName" } },
         "optional": { "type": "array", "items": { "$ref": "#/$defs/toolName" } }
       }

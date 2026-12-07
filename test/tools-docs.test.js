@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { BEGIN, END, DOC_REGIONS, handCopy, handCopyProblems, readContract, renderDoc, renderDocs } = require("../scripts/tools-docs.js");
+const { BEGIN, END, DOC_REGIONS, handCopy, handCopyProblems, readContract, renderDoc, renderDocs, words } = require("../scripts/tools-docs.js");
 const { toolCopyProblems } = require("../scripts/check.js");
 const { validateDoc } = require("../scripts/validate.js");
 
@@ -21,7 +21,7 @@ function grown() {
   const c = JSON.parse(JSON.stringify(CONTRACT));
   c.operations.push({ name: "createSchedule", access: "write", scope: "schedule:write", served: true, summary: "Creates a schedule." });
   const top = c.floors.at(-1);
-  c.floors.push({ name: "schedules", production: "1.0.420", staging: "6700", required: [...top.required, "createSchedule"], optional: [] });
+  c.floors.push({ name: "schedules", production: "1.0.420", required: [...top.required, "createSchedule"], optional: [] });
   return c;
 }
 
@@ -57,12 +57,18 @@ test("a new tool with a new scope at a new floor updates every table and count f
   const c = grown();
   const docs = Object.fromEntries(Object.keys(DOC_REGIONS).map((file) => [file, bodies(renderDoc(file, read(file), c))]));
   const summary = docs["README.md"].summary;
-  assert.match(summary, /^At Cloud 1\.0\.420 and later the hosted server lists 15 tools\. Ten read: /);
-  assert.match(summary, /Five write: `insertContentItem`, `updateContentItem`, `createMediaAsset` and `completeMediaAsset` need the `content:write` scope; `createSchedule` needs the `schedule:write` scope\./);
+  // The counts come from the grown contract, so this test does not change when Cloud adds a tool to the real one.
+  const served = c.floors.at(-1).required.map((name) => c.operations.find((o) => o.name === name));
+  const reads = served.filter((o) => o.access === "read").length;
+  const writes = served.length - reads;
+  const Word = (n) => words(n)[0].toUpperCase() + words(n).slice(1);
+  assert.match(summary, new RegExp(`^At Cloud 1\\.0\\.420 and later the hosted server lists ${served.length} tools\\. ${Word(reads)} read: `));
+  assert.match(summary, new RegExp(`${Word(writes)} write: `));
+  assert.match(summary, /write: `insertContentItem`, `updateContentItem`, `createMediaAsset` and `completeMediaAsset` need the `content:write` scope; `createSchedule` needs the `schedule:write` scope\./);
   assert.strictEqual(docs["llms-install.md"].summary, summary.replace("](#tools)", "](https://github.com/blowhorn-ai/blowhorn-mcp#tools)"));
   assert.match(docs["README.md"].table, /\n\| `createSchedule` \| Write \| `schedule:write` \| Creates a schedule\. \|$/);
-  assert.match(docs["skills/blowhorn/SKILL.md"].skill, /^The hosted server lists 15 tools: ten read and five write\.\n\n\| Tool \|/);
-  assert.match(docs["hosted/README.md"].floors, /\n\| schedules \| 1\.0\.420 \| 6700 \| 15 \| `createSchedule` \|$/);
+  assert.match(docs["skills/blowhorn/SKILL.md"].skill, new RegExp(`^The hosted server lists ${served.length} tools: ${words(reads)} read and ${words(writes)} write\\.\\n\\n\\| Tool \\|`));
+  assert.match(docs["hosted/README.md"].floors, new RegExp(`\\n\\| schedules \\| 1\\.0\\.420 \\| ${served.length} \\| \`createSchedule\` \\|$`));
   // The hand-written copy needs no edit: it states no count and names no tool the contract drops.
   assert.deepStrictEqual(toolCopyProblems(LISTING, c, read), []);
 });

@@ -141,17 +141,16 @@ hosted-deploy-staging: hosted-require-node
 	$(MAKE) hosted-check
 	cd hosted && ./node_modules/.bin/wrangler deploy --env staging
 
-## check-cloud-version: compare live Cloud /api/system/version to MIN_CLOUD_VERSION
-## (production, required). Pass MIN_STAGING_CLOUD_VERSION to also check staging.
-## The URLs live in hosted/scripts/check-cloud-version.js. Network. Not part of
-## make check; the publish workflow runs this before npm and again in the
-## verify job after deploy. No secret is required.
+## check-cloud-version: compare production Cloud's live /api/system/version to
+## MIN_CLOUD_VERSION (required). Staging has no minimum: a staging build
+## reports staging-<label> (the pull request it previews, a release name or
+## latest), which orders no builds, so the hosted smoke checks what staging
+## serves instead. The URLs live in hosted/scripts/check-cloud-version.js.
+## Network. Not part of make check; the publish workflow runs this before npm
+## and again in the verify job after deploy. No secret is required.
 check-cloud-version:
 	@test -n "$(MIN_CLOUD_VERSION)" || { echo "check-cloud-version: MIN_CLOUD_VERSION is required, e.g. 1.0.394"; exit 1; }
-	node hosted/scripts/check-cloud-version.js --kind production --min "$(MIN_CLOUD_VERSION)"
-ifneq ($(strip $(MIN_STAGING_CLOUD_VERSION)),)
-	node hosted/scripts/check-cloud-version.js --kind staging --min "$(MIN_STAGING_CLOUD_VERSION)"
-endif
+	node hosted/scripts/check-cloud-version.js --min "$(MIN_CLOUD_VERSION)"
 
 ## release: tag $(TAG) on master and create its GitHub release. The Gemini
 ## extensions gallery reads releases, and the tag must equal gemini-extension.json's version.
@@ -181,10 +180,10 @@ endif
 ## MIN_CLOUD_VERSION, and runs make hosted-smoke-login (test-account
 ## headless sign-in; repo secrets BLOWHORN_MCP_TEST_PASSWORD and
 ## BLOWHORN_MCP_TEST_EMAIL). A red smoke fails the release.
-## MIN_CLOUD_VERSION is required. MIN_STAGING_CLOUD_VERSION is optional.
+## MIN_CLOUD_VERSION is required.
 publish:
 	$(REQUIRE_PLAIN_VERSION)
-	gh workflow run publish.yml --repo $(REPO) --ref master -f version=$(VERSION) -f min_cloud_version=$(MIN_CLOUD_VERSION) $(if $(strip $(MIN_STAGING_CLOUD_VERSION)),-f min_staging_cloud_version=$(MIN_STAGING_CLOUD_VERSION),)
+	gh workflow run publish.yml --repo $(REPO) --ref master -f version=$(VERSION) -f min_cloud_version=$(MIN_CLOUD_VERSION)
 	@echo "publish: started; follow it with: gh run watch --repo $(REPO)"
 
 ## cut-release: tag and create the GitHub release, start publish.yml, and
@@ -194,5 +193,5 @@ publish:
 ## version. MIN_CLOUD_VERSION is required.
 cut-release: release
 	@started=$$(date -u +%Y-%m-%dT%H:%M:%SZ); \
-	$(MAKE) publish VERSION=$(VERSION) MIN_CLOUD_VERSION=$(MIN_CLOUD_VERSION) MIN_STAGING_CLOUD_VERSION=$(MIN_STAGING_CLOUD_VERSION) && \
+	$(MAKE) publish VERSION=$(VERSION) MIN_CLOUD_VERSION=$(MIN_CLOUD_VERSION) && \
 	node hosted/scripts/wait-for-publish-workflow.js --repo $(REPO) --version $(VERSION) --since $$started

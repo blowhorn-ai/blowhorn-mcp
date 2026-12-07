@@ -1,6 +1,6 @@
 {
   "$schema": "./hosted-mcp-tools.schema.json",
-  "$comment": "The MCP tool catalog the hosted smoke expects from Cloud, per Cloud version, and the one source of every tool table and tool count in the docs (scripts/generate.js renders them; run make generate after a change). Source of the contract: meshery/schemas docs/mcp-operation-contract.md (the x-mcp annotations). `scope` is each operation's x-mcp scope, reads included, exactly as Cloud's catalog names it. Read by scripts/hosted-tools.js; the smoke fails on any missing or extra tool. `floors` is ordered from lowest to highest: a live Cloud version gets the highest floor it meets, and `belowFloor` when it meets none. Each floor lists its full required and optional sets, and each one contains the one before it. The shape is hosted-mcp-tools.schema.json; scripts/tools-contract.js holds the rest.",
+  "$comment": "The MCP tool catalog the hosted smoke expects from Cloud, per Cloud version, and the one source of every tool table and tool count in the docs (scripts/generate.js renders them; run make generate after a change). Source of the contract: meshery/schemas docs/mcp-operation-contract.md (the x-mcp annotations). `scope` is each operation's x-mcp scope, reads included, exactly as Cloud's catalog names it. Read by scripts/hosted-tools.js; the smoke fails on any missing or extra tool. `floors` is ordered from lowest to highest and records production versions only: a live production version gets the highest floor it meets, and `belowFloor` when it meets none. Staging reports staging-<label> (the pull request a build previews, a release name or latest), which orders no builds, so the smoke requires staging's tools/list to equal one of the recorded sets exactly. Each floor lists its full required and optional sets, and each one contains the one before it. The shape is hosted-mcp-tools.schema.json; scripts/tools-contract.js holds the rest.",
   "operations": [
     { "name": "listContentItems", "access": "read", "scope": "content:read", "served": true, "summary": "Lists content items." },
     { "name": "getContentItem", "access": "read", "scope": "content:read", "served": true, "summary": "Reads one content item." },
@@ -9,6 +9,7 @@
     { "name": "listSchedules", "access": "read", "scope": "schedule:read", "served": true, "summary": "Lists schedules." },
     { "name": "getScheduleById", "access": "read", "scope": "schedule:read", "served": true, "summary": "Reads one schedule." },
     { "name": "getPlatformSessions", "access": "read", "scope": "connections:read", "served": true, "summary": "Shows where each social account is signed in (takes `organizationId`)." },
+    { "name": "getChromeProfileMappings", "access": "read", "scope": "connections:read", "served": true, "summary": "Shows which Chrome profiles each computer uses for each app profile (takes `organizationId`)." },
     { "name": "insertContentItem", "access": "write", "scope": "content:write", "served": true, "summary": "Saves new content, which goes out on the person's own schedule from the Blowhorn desktop app; never publishes directly." },
     { "name": "updateContentItem", "access": "write", "scope": "content:write", "served": true, "summary": "Saves an edit, which goes out on the person's own schedule; needs `expectedFingerprint` and never approves or publishes directly." },
     { "name": "getMediaAssetQuota", "access": "read", "scope": "content:read", "served": true, "summary": "Shows the upload limits and `driveConnections`, the caller's own live Google Drive connections (empty when none)." },
@@ -27,15 +28,19 @@
     {
       "name": "U6",
       "production": "1.0.397",
-      "staging": "6560",
       "required": ["listContentItems", "getContentItem", "getEvents", "getConnections", "listSchedules", "getScheduleById", "getPlatformSessions", "insertContentItem", "updateContentItem"],
       "optional": []
     },
     {
       "name": "media",
       "production": "1.0.405",
-      "staging": "6568",
       "required": ["listContentItems", "getContentItem", "getEvents", "getConnections", "listSchedules", "getScheduleById", "getPlatformSessions", "insertContentItem", "updateContentItem", "getMediaAssetQuota", "listMediaAssets", "getMediaAsset", "createMediaAsset", "completeMediaAsset"],
+      "optional": []
+    },
+    {
+      "name": "chrome-profile-mappings",
+      "production": "1.0.412",
+      "required": ["listContentItems", "getContentItem", "getEvents", "getConnections", "listSchedules", "getScheduleById", "getPlatformSessions", "getChromeProfileMappings", "insertContentItem", "updateContentItem", "getMediaAssetQuota", "listMediaAssets", "getMediaAsset", "createMediaAsset", "completeMediaAsset"],
       "optional": []
     }
   ]

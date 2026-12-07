@@ -5,102 +5,97 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import {
+  STAGING_HAS_NO_MINIMUM,
   assessCloudVersion,
   checkCloudVersion,
   compareCloudVersion,
   defaultUrl,
   parseArgs,
-  parseCloudVersion,
+  parseProductionVersion,
+  stagingBuildLabel,
 } from "../scripts/check-cloud-version.js";
 
-test("parseCloudVersion accepts production-v and plain X.Y.Z", () => {
-  assert.deepEqual(parseCloudVersion("production", "production-v1.0.394"), [1, 0, 394]);
-  assert.deepEqual(parseCloudVersion("production", "1.0.394"), [1, 0, 394]);
-  assert.equal(parseCloudVersion("production", "staging-6547"), null);
-  assert.equal(parseCloudVersion("production", "v1.0.394"), null);
-  assert.equal(parseCloudVersion("production", ""), null);
-});
+const SCRIPT = fileURLToPath(new URL("../scripts/check-cloud-version.js", import.meta.url));
 
-test("parseCloudVersion accepts staging-N and plain N", () => {
-  assert.deepEqual(parseCloudVersion("staging", "staging-6547"), [6547]);
-  assert.deepEqual(parseCloudVersion("staging", "6547"), [6547]);
-  assert.equal(parseCloudVersion("staging", "production-v1.0.394"), null);
-  assert.equal(parseCloudVersion("staging", "1.0.394"), null);
-});
-
-test("parseCloudVersion reads staging-latest as newer than every numbered staging build, and nothing else like it", () => {
-  assert.deepEqual(parseCloudVersion("staging", "staging-latest"), [Infinity]);
-  assert.deepEqual(parseCloudVersion("staging", " staging-latest\n"), [Infinity]);
-  assert.equal(compareCloudVersion(parseCloudVersion("staging", "staging-latest"), parseCloudVersion("staging", "staging-999999")), 1);
-  assert.equal(compareCloudVersion(parseCloudVersion("staging", "staging-latest"), parseCloudVersion("staging", "staging-latest")), 0);
-  for (const bad of ["latest", "staging-Latest", "staging-latest2", "staging-latest-1", "staging-", "staging-1.0", "staging-latestt", "", undefined, null]) {
-    assert.equal(parseCloudVersion("staging", bad), null, String(bad));
+test("parseProductionVersion accepts production-v and plain X.Y.Z, and nothing of staging's", () => {
+  assert.deepEqual(parseProductionVersion("production-v1.0.394"), [1, 0, 394]);
+  assert.deepEqual(parseProductionVersion("1.0.394"), [1, 0, 394]);
+  assert.deepEqual(parseProductionVersion(" production-v1.0.412\n"), [1, 0, 412]);
+  for (const bad of ["staging-6547", "staging-latest", "staging-v1.0.394", "v1.0.394", "production-vlatest", "6547", "", undefined, null]) {
+    assert.equal(parseProductionVersion(bad), null, String(bad));
   }
-  assert.equal(parseCloudVersion("production", "staging-latest"), null, "production never reads staging-latest");
-  assert.equal(parseCloudVersion("production", "production-vlatest"), null);
 });
 
-test("compareCloudVersion orders by component", () => {
+test("stagingBuildLabel reads the label of a staging version: a pull request number, a release name or latest", () => {
+  assert.equal(stagingBuildLabel("staging-6477"), "6477");
+  assert.equal(stagingBuildLabel("staging-latest"), "latest");
+  assert.equal(stagingBuildLabel("staging-v1.0.414"), "v1.0.414");
+  assert.equal(stagingBuildLabel(" staging-6560\n"), "6560");
+  // Not staging versions: an unreadable string is never taken for a build.
+  for (const bad of ["latest", "6477", "staging-", "staging", "Staging-6477", "staging- 6477", "staging-64 77", "production-v1.0.405", "1.0.405", "", undefined, null]) {
+    assert.equal(stagingBuildLabel(bad), null, String(bad));
+  }
+});
+
+test("compareCloudVersion orders production versions by component", () => {
   assert.equal(compareCloudVersion([1, 0, 394], [1, 0, 394]), 0);
   assert.equal(compareCloudVersion([1, 0, 395], [1, 0, 394]), 1);
   assert.equal(compareCloudVersion([1, 0, 393], [1, 0, 394]), -1);
   assert.equal(compareCloudVersion([1, 1, 0], [1, 0, 999]), 1);
-  assert.equal(compareCloudVersion([6547], [6546]), 1);
 });
 
 test("assessCloudVersion meets, misses and rejects a bad payload", () => {
-  const meet = assessCloudVersion({ kind: "production", payload: { version: "production-v1.0.394" }, min: "1.0.394" });
+  const meet = assessCloudVersion({ payload: { version: "production-v1.0.394" }, min: "1.0.394" });
   assert.equal(meet.ok, true);
-  assert.match(meet.message, /meets the minimum/);
+  assert.match(meet.message, /Cloud production version production-v1\.0\.394 meets the minimum 1\.0\.394/);
 
-  const above = assessCloudVersion({ kind: "production", payload: { version: "production-v1.0.400" }, min: "production-v1.0.394" });
+  const above = assessCloudVersion({ payload: { version: "production-v1.0.400" }, min: "production-v1.0.394" });
   assert.equal(above.ok, true);
 
-  const below = assessCloudVersion({ kind: "production", payload: { version: "production-v1.0.390" }, min: "1.0.394" });
+  const below = assessCloudVersion({ payload: { version: "production-v1.0.390" }, min: "1.0.394" });
   assert.equal(below.ok, false);
   assert.match(below.message, /below the minimum/);
 
-  const badMin = assessCloudVersion({ kind: "production", payload: { version: "production-v1.0.394" }, min: "staging-1" });
-  assert.equal(badMin.ok, false);
-  assert.match(badMin.message, /is not a production Cloud version/);
-
-  const missing = assessCloudVersion({ kind: "production", payload: {}, min: "1.0.394" });
+  const missing = assessCloudVersion({ payload: {}, min: "1.0.394" });
   assert.equal(missing.ok, false);
   assert.match(missing.message, /no version field/);
 
-  const stagingOk = assessCloudVersion({ kind: "staging", payload: { version: "staging-6547" }, min: "6540" });
-  assert.equal(stagingOk.ok, true);
-
-  const latest = assessCloudVersion({ kind: "staging", payload: { version: "staging-latest" }, min: "6568" });
-  assert.equal(latest.ok, true);
-  assert.match(latest.message, /staging-latest meets the minimum 6568/);
-
-  // The minimum is a build to reach: the moving head is not one, so it is refused rather than passing nothing but itself.
-  const latestMin = assessCloudVersion({ kind: "staging", payload: { version: "staging-6547" }, min: "staging-latest" });
-  assert.equal(latestMin.ok, false);
-  assert.match(latestMin.message, /minimum 'staging-latest' is not a staging Cloud version/);
-
-  // Unreadable live versions still fail closed.
-  for (const version of ["latest", "staging-", "staging-latest-2", "production-v1.0.405"]) {
-    const bad = assessCloudVersion({ kind: "staging", payload: { version }, min: "6568" });
-    assert.equal(bad.ok, false, version);
-    assert.match(bad.message, /is not a staging Cloud version/);
+  // A staging string is never a production minimum, and never a production live version.
+  for (const min of ["staging-1", "6568", "staging-latest", "latest"]) {
+    const badMin = assessCloudVersion({ payload: { version: "production-v1.0.394" }, min });
+    assert.equal(badMin.ok, false, min);
+    assert.match(badMin.message, /is not a production Cloud version/);
   }
-  const prod = assessCloudVersion({ kind: "production", payload: { version: "staging-latest" }, min: "1.0.405" });
-  assert.equal(prod.ok, false);
+  for (const version of ["staging-latest", "staging-6477", "latest", "not-a-version"]) {
+    const bad = assessCloudVersion({ payload: { version }, min: "1.0.405" });
+    assert.equal(bad.ok, false, version);
+    assert.match(bad.message, /is not a production Cloud version/);
+  }
 });
 
-test("parseArgs requires --min and defaults the production URL", () => {
+test("parseArgs requires --min, defaults the production URL, and refuses a staging minimum with the reason", () => {
   assert.equal(parseArgs([]).error, "--min is required");
-  assert.deepEqual(parseArgs(["--min", "1.0.394"]), {
-    kind: "production",
-    min: "1.0.394",
-    url: defaultUrl("production"),
-  });
-  assert.equal(parseArgs(["--kind", "staging", "--min", "12"]).url, defaultUrl("staging"));
-  assert.equal(parseArgs(["--kind", "other", "--min", "1"]).error.includes("kind must be"), true);
+  assert.deepEqual(parseArgs(["--min", "1.0.394"]), { min: "1.0.394", url: defaultUrl("production") });
+  assert.deepEqual(parseArgs(["--kind", "production", "--min", "1.0.394", "--url", "https://example.test/v"]), { min: "1.0.394", url: "https://example.test/v" });
+  // A staging version is a label (the pull request a build previews), so no number is a minimum for it.
+  for (const argv of [["--kind", "staging", "--min", "6568"], ["--kind", "staging"], ["--min", "6568", "--kind", "staging"]]) {
+    assert.equal(parseArgs(argv).error, STAGING_HAS_NO_MINIMUM, argv.join(" "));
+  }
+  assert.match(STAGING_HAS_NO_MINIMUM, /staging has no minimum version/);
+  assert.match(STAGING_HAS_NO_MINIMUM, /orders no builds/);
+  assert.match(parseArgs(["--kind", "other", "--min", "1"]).error, /kind must be production/);
   assert.equal(parseArgs(["--help"]).help, true);
+  assert.notEqual(defaultUrl("staging"), defaultUrl("production"), "the smoke still reads staging's version from its own endpoint");
+});
+
+test("the script run with --kind staging exits 1 and says why, without contacting Cloud", () => {
+  const run = spawnSync(process.execPath, [SCRIPT, "--kind", "staging", "--min", "6568"], { encoding: "utf8" });
+  assert.equal(run.status, 1, run.stdout + run.stderr);
+  assert.match(run.stdout, /^staging has no minimum version: /);
+  assert.match(run.stdout, /usage: node hosted\/scripts\/check-cloud-version\.js --min X\.Y\.Z/);
 });
 
 test("checkCloudVersion uses the mock fetch and does not follow redirects", async () => {
@@ -113,14 +108,13 @@ test("checkCloudVersion uses the mock fetch and does not follow redirects", asyn
       json: async () => ({ version: "production-v1.0.394", commitsha: "abc" }),
     };
   };
-  const result = await checkCloudVersion({ kind: "production", min: "1.0.390", url: "https://example.test/version", fetchImpl });
+  const result = await checkCloudVersion({ min: "1.0.390", url: "https://example.test/version", fetchImpl });
   assert.equal(result.ok, true);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, "https://example.test/version");
   assert.equal(calls[0].init.redirect, "error");
 
   const missing = await checkCloudVersion({
-    kind: "production",
     min: "1.0.394",
     url: "https://example.test/version",
     fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }),

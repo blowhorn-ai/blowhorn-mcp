@@ -109,19 +109,19 @@ function skill(contract) {
   return `The hosted server lists ${tools.length} tools: ${words(reads)} read and ${words(writes)} write.\n\n${table(contract)}`;
 }
 
-/** The floors table: the exact tool set a live Cloud version is held to. */
+/** The floors table: the exact tool set a live production Cloud version is held to. Staging has no column: its version is a label that orders no builds. */
 function floors(contract) {
   const first = contract.floors[0];
   const below = contract.belowFloor;
-  const rows = [`| Below ${first.name} | below ${first.production} | below ${first.staging} | ${below.required.length}${below.optional.length ? `, plus ${list(below.optional.map(code))} optional` : ""} | ${list(below.required.map(code))} |`];
+  const rows = [`| Below ${first.name} | below ${first.production} | ${below.required.length}${below.optional.length ? `, plus ${list(below.optional.map(code))} optional` : ""} | ${list(below.required.map(code))} |`];
   contract.floors.forEach((f, i) => {
     const before = i === 0 ? below : contract.floors[i - 1];
     const had = new Set(before.required);
     const added = f.required.filter((n) => !had.has(n)).map((n) => `${code(n)}${before.optional.includes(n) ? " (now required)" : ""}`);
     const optional = f.optional.length ? `, plus ${list(f.optional.map(code))} optional` : "";
-    rows.push(`| ${f.name} | ${f.production} | ${f.staging} | ${f.required.length}${optional} | ${list(added)} |`);
+    rows.push(`| ${f.name} | ${f.production} | ${f.required.length}${optional} | ${list(added)} |`);
   });
-  return ["| Floor | Production Cloud | Staging Cloud | Tools | Required from this floor on |", "|-------|------------------|---------------|-------|-----------------------------|", ...rows].join("\n");
+  return ["| Floor | Production Cloud | Tools | Required from this floor on |", "|-------|------------------|-------|-----------------------------|", ...rows].join("\n");
 }
 
 const RENDER = { summary, table, skill, floors };

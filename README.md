@@ -9,17 +9,20 @@ the client registers itself, so there is no key to copy and nothing to run
 on your own computer.
 
 <!-- BEGIN GENERATED hosted-tools:summary: scripts/generate.js writes this from hosted/schemas/hosted-mcp-tools.json; edit that file and run make generate -->
-At Cloud 1.0.405 and later the hosted server lists 14 tools. Ten read: `listContentItems`, `getContentItem`, `getEvents`, `getConnections`, `listSchedules`, `getScheduleById`, `getPlatformSessions`, `getMediaAssetQuota`, `listMediaAssets` and `getMediaAsset`. Four write: `insertContentItem`, `updateContentItem`, `createMediaAsset` and `completeMediaAsset` need the `content:write` scope. [Tools](#tools) lists what each does and the scope each names.
+At Cloud 1.0.412 and later the hosted server lists 15 tools. Eleven read: `listContentItems`, `getContentItem`, `getEvents`, `getConnections`, `listSchedules`, `getScheduleById`, `getPlatformSessions`, `getChromeProfileMappings`, `getMediaAssetQuota`, `listMediaAssets` and `getMediaAsset`. Four write: `insertContentItem`, `updateContentItem`, `createMediaAsset` and `completeMediaAsset` need the `content:write` scope. [Tools](#tools) lists what each does and the scope each names.
 <!-- END GENERATED hosted-tools:summary -->
 
 With the read tools an agent can review your connected profiles, your
 activity, your content, your schedules, where each social account is signed
-in and your uploaded media. The content writes save content, which then goes
+in, which Chrome profiles each computer uses and your uploaded media. The
+content writes save content, which then goes
 out on your own schedule from the Blowhorn desktop app, and the media writes
 upload an image or video (see [Upload images and video](#upload-images-and-video)).
 No tool publishes directly, approves or runs a schedule. If your
 organization's plan includes approval before publishing, a written item waits
-for a person to approve it. Tool results never carry secrets.
+for a person to approve it. Tool results never carry passwords or sign-in
+tokens; the upload session URL that `createMediaAsset` returns is a one-file
+grant, so never store, log or show it.
 
 Reference: <https://blowhorn.ai/docs/reference/mcp-server/>.
 Setup notes: <https://blowhorn.ai/docs/how-to/set-up/connect-mcp-client/>.
@@ -175,6 +178,25 @@ Register the hosted server as a [Remote MCP](https://docs.arcade.dev/en/operate/
 
 [Tools](#tools) lists every hosted tool and the scope each needs. The content writes save content that goes out on the person's own schedule from the Blowhorn desktop app, and the media writes upload a file through the person's Google Drive. This server offers tools only: no prompts, resources or sampling. This is a connection you add in your Arcade project. It is not a public Arcade catalog listing.
 
+### Muse
+
+A listing in Muse's connector directory is planned, and Blowhorn is not
+listed there yet
+([blowhorn-mcp#104](https://github.com/blowhorn-ai/blowhorn-mcp/issues/104)).
+Until then, add it as a custom connector. These steps were checked in the
+Muse app 15.1 on macOS:
+
+1. In a Muse chat, ask Muse to add a custom MCP connector with the URL
+   `https://mcp.blowhorn.ai`. Settings, Connectors has no add button for a
+   custom connector, so the chat is where you add it.
+2. Choose Connect on the connector card Muse shows.
+3. Your browser opens the Blowhorn sign-in. Sign in with your Blowhorn
+   account and allow Muse on the consent screen.
+4. Back in Muse, allow it to share information with blowhorn.ai.
+
+The connector then shows under Settings, Connectors, Connected as
+"Blowhorn - Custom", with Disconnect.
+
 ## Upload images and video
 
 An agent can attach an image or video to a content item. The bytes go from
@@ -284,6 +306,7 @@ does not yet require a read tool's scope: a token signed in with
 | `listSchedules` | Read | `schedule:read` | Lists schedules. |
 | `getScheduleById` | Read | `schedule:read` | Reads one schedule. |
 | `getPlatformSessions` | Read | `connections:read` | Shows where each social account is signed in (takes `organizationId`). |
+| `getChromeProfileMappings` | Read | `connections:read` | Shows which Chrome profiles each computer uses for each app profile (takes `organizationId`). |
 | `insertContentItem` | Write | `content:write` | Saves new content, which goes out on the person's own schedule from the Blowhorn desktop app; never publishes directly. |
 | `updateContentItem` | Write | `content:write` | Saves an edit, which goes out on the person's own schedule; needs `expectedFingerprint` and never approves or publishes directly. |
 | `getMediaAssetQuota` | Read | `content:read` | Shows the upload limits and `driveConnections`, the caller's own live Google Drive connections (empty when none). |
@@ -313,7 +336,9 @@ More help: <https://blowhorn.ai/docs/reference/support/>
 ## Privacy Policy
 
 You sign in to the hosted server with your Blowhorn account. Tool results
-never carry secrets, and tool arguments are never logged.
+never carry passwords or sign-in tokens, and tool arguments are never logged.
+The one-file upload session URL that `createMediaAsset` returns is a grant to
+upload one file to your own Google Drive: never store, log or show it.
 
 - Privacy policy: <https://blowhorn.ai/legal/privacy/>
 - Terms: <https://blowhorn.ai/legal/terms/>

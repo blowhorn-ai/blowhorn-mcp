@@ -78,8 +78,11 @@ Do these in order. Do not add a cross-repo trigger.
 2. **Cloud.** Wait until production Cloud's `/api/system/version` meets the
    floor you will pass as `MIN_CLOUD_VERSION` (`X.Y.Z` or
    `production-vX.Y.Z`). Confirm with `make check-cloud-version
-   MIN_CLOUD_VERSION=...`. If a staging floor matters too, also pass
-   `MIN_STAGING_CLOUD_VERSION` (`N` or `staging-N`).
+   MIN_CLOUD_VERSION=...`. Staging takes no floor: a staging build reports
+   `staging-<label>` (the pull request it previews, a release name or
+   `latest`), which orders no builds. The hosted smoke checks what staging
+   serves: its `tools/list` must be exactly one of the sets recorded in
+   `hosted/schemas/hosted-mcp-tools.json`.
 3. **This repository.** Bump, merge, then `make cut-release` as below. The
    workflow verifies Cloud again, deploys the Worker, and smokes both
    origins.
@@ -111,8 +114,6 @@ someone who can push tags and dispatch `publish.yml`:
 ```bash
 make check-cloud-version MIN_CLOUD_VERSION=1.0.394
 make cut-release MIN_CLOUD_VERSION=1.0.394
-# optional staging floor:
-# make cut-release MIN_CLOUD_VERSION=1.0.394 MIN_STAGING_CLOUD_VERSION=6547
 ```
 
 `MIN_CLOUD_VERSION` is required; there is no default. `make publish` alone
@@ -189,8 +190,8 @@ time, without "want to know?" questions:
 - MCP Registry: published, remote-only `server.json`
 - Hosted deploy: production `https://mcp.blowhorn.ai` and staging
   `https://mcp-staging.blowhorn.ai`, with healthz and the workflow run URL
-- Cloud versions seen versus `MIN_CLOUD_VERSION` (and the staging floor
-  when one was set)
+- Production Cloud's version seen versus `MIN_CLOUD_VERSION`, and the
+  staging build and tool set the smoke reported
 - Hosted smoke: the CI `make hosted-smoke-login` result on both origins
   (pass, or that the release is failed and must be fixed)
 - Whether Blowhorn Engineering and Instinct were notified that Rust

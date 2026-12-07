@@ -11,7 +11,7 @@ Blowhorn account through OAuth. The client registers itself, so there is no
 key to copy and no server to start.
 
 <!-- BEGIN GENERATED hosted-tools:skill: scripts/generate.js writes this from hosted/schemas/hosted-mcp-tools.json; edit that file and run make generate -->
-The hosted server lists 14 tools: ten read and four write.
+The hosted server lists 15 tools: eleven read and four write.
 
 | Tool | Access | Scope | What it does |
 |------|--------|-------|--------------|
@@ -22,6 +22,7 @@ The hosted server lists 14 tools: ten read and four write.
 | `listSchedules` | Read | `schedule:read` | Lists schedules. |
 | `getScheduleById` | Read | `schedule:read` | Reads one schedule. |
 | `getPlatformSessions` | Read | `connections:read` | Shows where each social account is signed in (takes `organizationId`). |
+| `getChromeProfileMappings` | Read | `connections:read` | Shows which Chrome profiles each computer uses for each app profile (takes `organizationId`). |
 | `insertContentItem` | Write | `content:write` | Saves new content, which goes out on the person's own schedule from the Blowhorn desktop app; never publishes directly. |
 | `updateContentItem` | Write | `content:write` | Saves an edit, which goes out on the person's own schedule; needs `expectedFingerprint` and never approves or publishes directly. |
 | `getMediaAssetQuota` | Read | `content:read` | Shows the upload limits and `driveConnections`, the caller's own live Google Drive connections (empty when none). |

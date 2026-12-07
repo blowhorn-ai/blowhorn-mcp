@@ -30,11 +30,6 @@ on:
         description: Minimum production Cloud version (X.Y.Z or production-vX.Y.Z) that /api/system/version must meet before publish and smoke
         required: true
         type: string
-      min_staging_cloud_version:
-        description: Optional minimum staging Cloud version (N or staging-N). When set, staging Cloud is held to it too.
-        required: false
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -110,18 +105,19 @@ jobs:
 
       # Refuse to publish npm or the registry when production Cloud is
       # behind the floor the releaser passed. This does not trigger a Cloud
-      # release; bump Cloud first, then rerun. Staging is checked only when
-      # min_staging_cloud_version is set.
+      # release; bump Cloud first, then rerun. Staging has no minimum: its
+      # version is a label (the pull request a build previews, a release name
+      # or latest) that orders no builds, so the hosted smoke below checks
+      # what staging serves.
       - name: Cloud version meets the minimum
         env:
           MIN_CLOUD_VERSION: ${{ inputs.min_cloud_version }}
-          MIN_STAGING_CLOUD_VERSION: ${{ inputs.min_staging_cloud_version }}
         run: |
           if ! printf '%s' "$MIN_CLOUD_VERSION" | grep -Eq '^(production-v)?[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "::error::min_cloud_version '$MIN_CLOUD_VERSION' is not X.Y.Z or production-vX.Y.Z"
             exit 1
           fi
-          make check-cloud-version MIN_CLOUD_VERSION="$MIN_CLOUD_VERSION" MIN_STAGING_CLOUD_VERSION="$MIN_STAGING_CLOUD_VERSION"
+          make check-cloud-version MIN_CLOUD_VERSION="$MIN_CLOUD_VERSION"
 
       # Lets a rerun for a version already on npm go straight to the MCP
       # Registry step, so a failed registry publish can be retried. 200 means
@@ -249,8 +245,7 @@ jobs:
       - name: Cloud version meets the minimum
         env:
           MIN_CLOUD_VERSION: ${{ inputs.min_cloud_version }}
-          MIN_STAGING_CLOUD_VERSION: ${{ inputs.min_staging_cloud_version }}
-        run: make check-cloud-version MIN_CLOUD_VERSION="$MIN_CLOUD_VERSION" MIN_STAGING_CLOUD_VERSION="$MIN_STAGING_CLOUD_VERSION"
+        run: make check-cloud-version MIN_CLOUD_VERSION="$MIN_CLOUD_VERSION"
       - name: Hosted smoke of production and staging
         env:
           BLOWHORN_MCP_TEST_EMAIL: ${{ secrets.BLOWHORN_MCP_TEST_EMAIL }}

@@ -124,7 +124,8 @@ can publish.
    create tag `vX.Y.Z` and its GitHub release with `gh`) and then
    `make publish`, which starts `publish.yml` with `version` and
    `min_cloud_version`. `MIN_CLOUD_VERSION` is required; there is no default.
-   Optional: `MIN_STAGING_CLOUD_VERSION` for staging Cloud.
+   Staging takes no minimum: its version is a label that orders no builds,
+   so the signed-in smoke checks what staging's `tools/list` serves instead.
 6. Follow the run (`gh run watch --repo blowhorn-ai/blowhorn-mcp`). A
    maintainer may need to approve the `npm` environment. The workflow
    fails unless it runs from `master` and the version is plain `X.Y.Z`.
@@ -186,6 +187,31 @@ The private Blowhorn repo mounts this repo as a git submodule at
 `release/npm/blowhorn-mcp/lib/launcher-common.js`. After changing `lib/`
 here, bump that submodule there and run blowhorn-axi's tests. Keep
 `lib/launcher-common.js`'s exported API stable: add, never change.
+
+## Tool contract
+
+`hosted/schemas/hosted-mcp-tools.json` is the one place that says which
+tools the hosted server lists and whether each is a Read, a Write or a
+Sensitive write. When Cloud adds or changes a tool, update that file first
+(its `access`, `scope`, `sensitive`, `summary`, `inputs`, `returns` and, on a
+write, `sideEffect`, and the floor that lists it), then every document that
+lists the tools or counts them:
+
+- `README.md`: the intro, the two tables and the counts in
+  [Tools](README.md#tools), the counts in the Cursor and Arcade entries, and
+  the media tool sentence in Upload images and video.
+- `llms-install.md`: the list in "Restart and sign in".
+- `skills/blowhorn/SKILL.md`: the count sentence and the tool table.
+- `hosted/README.md`: the counts and the Write list in Tool classification,
+  and the floors in the `mcp-token-*` row of Post-release smoke.
+
+`make check` holds all but the last of these to the file
+(`test/tools-doc.test.js` names the tool, the document and what differs) and
+the file to its own rules (`make hosted-check`), and the hosted smoke holds
+the live `tools/list` names and annotations to the file. The public docs
+site's reference and how-to pages live in another repository and are not
+held from here: change them in the same piece of work. See
+[Tool classification](hosted/README.md#tool-classification).
 
 ## Vendored schemas
 

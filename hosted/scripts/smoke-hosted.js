@@ -57,7 +57,7 @@ import { DOCS_URL, LANDING_HEADERS, LOGO_SVG, REPO_URL, SITE_URL } from "../src/
 import { AUTHORIZATION_SERVER, PUBLIC_ORIGIN, metadataPath, protectedResourceMetadata } from "../src/metadata.js";
 import { defaultUrl } from "./check-cloud-version.js";
 import { checkConnectionsPage, judgeFilteredPage } from "./connections-summary.js";
-import { BELOW_FLOOR_OPTIONAL, BELOW_FLOOR_REQUIRED, MEDIA_COMPLETE_TOOL, MEDIA_CREATE_TOOL, MEDIA_QUOTA_TOOL, MEDIA_WRITE_SCOPES, TOOL_SCOPES, WRITE_SCOPES, WRITE_TOOLS, describeWithoutScope, expectedToolsForCloudVersion, floorVersionRequiring, scopeOf } from "./hosted-tools.js";
+import { BELOW_FLOOR_OPTIONAL, BELOW_FLOOR_REQUIRED, MEDIA_COMPLETE_TOOL, MEDIA_CREATE_TOOL, MEDIA_QUOTA_TOOL, MEDIA_WRITE_SCOPES, TOOL_SCOPES, WRITE_SCOPES, WRITE_TOOLS, NEWEST_FLOOR, ORGANIZATION_SCOPED_READS, describeWithoutScope, expectedToolsForCloudVersion, floorVersionRequiring, scopeOf, setLabel } from "./hosted-tools.js";
 
 const HOSTED = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PRM_SCHEMA = JSON.parse(readFileSync(path.join(HOSTED, "schemas", "protected-resource.schema.json"), "utf8"));
@@ -1638,7 +1638,7 @@ export async function checkSignedIn(ctx, label, token, { withoutWriteScope = fal
     }
     const names = tools.map((t) => t.name);
     const cloudVersion = await liveCloudVersion(ctx);
-    const expected = cloudVersion.error ? { error: cloudVersion.error } : expectedToolsForCloudVersion(ctx.cloud.kind, cloudVersion.raw);
+    const expected = cloudVersion.error ? { error: cloudVersion.error } : expectedToolsForCloudVersion(ctx.cloud.kind, cloudVersion.raw, names);
     const detail = `tools/list${at} 200 tools=${names.join(",")}`;
     if (expected.error) {
       report.fail(`${label}-tools-list`, `${detail} (cannot tell which tools to expect: ${expected.error})`);
@@ -1648,11 +1648,16 @@ export async function checkSignedIn(ctx, label, token, { withoutWriteScope = fal
     const extra = names.filter((n) => !expected.required.includes(n) && !expected.optional.includes(n));
     // Tools that take the organization selector must carry it: tenancy is Cloud's, chosen per call by the client.
     const selected = (n) => expected.required.includes(n) || expected.optional.includes(n);
-    const mustSelect = expected.floor ? (n) => selected(n) && (n === "getPlatformSessions" || WRITE_TOOLS.includes(n)) : (n) => expected.optional.includes(n);
+    const mustSelect = expected.floor ? (n) => selected(n) && (ORGANIZATION_SCOPED_READS.includes(n) || WRITE_TOOLS.includes(n)) : (n) => expected.optional.includes(n);
     const noSelector = tools.filter((t) => mustSelect(t.name) && !t.inputSchema?.properties?.organizationId).map((t) => t.name);
     const why = [missing.length && `missing ${missing.join(",")}`, extra.length && `extra ${extra.join(",")}`, noSelector.length && `no organizationId on ${noSelector.join(",")}`].filter(Boolean);
-    if (why.length) report.fail(`${label}-tools-list`, `${detail} (${why.join("; ")}; Cloud ${ctx.cloud.kind} ${expected.version})`);
-    else report.pass(`${label}-tools-list`, `${detail} (Cloud ${ctx.cloud.kind} ${expected.version})`);
+    // Production's version picked the set. A staging version is a label that orders no builds, so the list picked it, and the line says which set that is.
+    const cloud = `Cloud ${ctx.cloud.kind} ${expected.version}`;
+    const set = setLabel(expected.floor);
+    const older = expected.floor !== NEWEST_FLOOR ? `, not the newest (${setLabel(NEWEST_FLOOR)})` : "";
+    const picked = expected.chosenBy !== "list" ? cloud : expected.matched ? `${cloud}: the list is the ${set} set${older}; a staging version orders no builds, so the list picks the set` : `${cloud}: the list is none of the recorded sets, compared here with the newest, ${set}; a staging version orders no builds, so the list must be one of them`;
+    if (why.length) report.fail(`${label}-tools-list`, `${detail} (${why.join("; ")}; ${picked})`);
+    else report.pass(`${label}-tools-list`, `${detail} (${picked})`);
     if (catalogOnly) return;
 
     checkToolAnnotations(ctx, label, tools, at);
@@ -1664,7 +1669,8 @@ export async function checkSignedIn(ctx, label, token, { withoutWriteScope = fal
       report.fail(`${label}-write-scope`, `the authorization server granted ${overGranted.join(", ")} to a token minted without ${overGranted.length === 1 ? "it" : "them"} (granted scope: ${scope}); no write tool was called`);
     } else if (withoutWriteScope) {
       if (writeTools.length) await checkWriteScope(ctx, label, client, tools, answers, writeTools, mcpPath);
-      else report.skip(`${label}-write-scope`, `Cloud ${ctx.cloud.kind} ${expected.version} is below the write-tool floor ${floorVersionRequiring(ctx.cloud.kind, WRITE_TOOLS[0])}; no write tools to refuse`);
+      else if (expected.chosenBy === "list") report.skip(`${label}-write-scope`, `${cloud} lists the ${set} set, which has no write tools to refuse`);
+      else report.skip(`${label}-write-scope`, `${cloud} is below the write-tool floor ${floorVersionRequiring(WRITE_TOOLS[0])}; no write tools to refuse`);
     } else if (writeToken) {
       report.skip(`${label}-write-scope`, `this is the supplied ${MEDIA_WRITE_SCOPES} token, so a write tool is not refused; the media steps below use it`);
     } else {
