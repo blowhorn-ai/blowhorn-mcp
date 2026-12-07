@@ -40,6 +40,7 @@ const SCHEMAS = {
   "gemini-extension.json": "schemas/gemini-extension.schema.json",
   "glama.json": "schemas/vendor/glama-server.schema.json",
   "schemas/vendor/SOURCES.json": "schemas/sources.schema.json",
+  "hosted/schemas/hosted-mcp-tools.json": "hosted/schemas/hosted-mcp-tools.schema.json",
 };
 
 const compiled = new Map();

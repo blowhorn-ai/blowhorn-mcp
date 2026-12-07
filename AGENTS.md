@@ -8,6 +8,16 @@ Notes for coding agents working in this repo.
   `gemini-extension.json` and `glama.json` are written by
   `scripts/generate.js` from `listing/listing.json` and `package.json`. Never
   edit them by hand: change the source, run `make generate`, commit both.
+- **Generated doc regions**: the `<!-- BEGIN GENERATED hosted-tools:... -->`
+  blocks in `README.md`, `llms-install.md`, `skills/blowhorn/SKILL.md` and
+  `hosted/README.md` (tool tables, tool counts, Cloud version floors) are
+  written by `make generate` (`scripts/tools-docs.js`) from
+  `hosted/schemas/hosted-mcp-tools.json`, the one place the hosted tool list
+  and each tool's scope live. Never edit inside them. Hand-written copy
+  around them, and `listing/listing.json`'s `longDescription`, must not state
+  a tool count and may name only served tools and contract scopes (`make
+  check-facts`). A new tool or floor is one contract edit plus `make
+  generate`; see `hosted/README.md` Tool floors.
 - **Check before you finish**: run `make check`. It fails on drift between
   the sources and the generated files, schema errors, copy rule breaks, a bad
   skill frontmatter, docs that disagree with `listing/listing.json`'s

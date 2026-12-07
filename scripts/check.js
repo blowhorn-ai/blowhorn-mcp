@@ -4,11 +4,14 @@
 /*
  * The repo's own checks, one per subcommand, each run by `make check`:
  *
- *   drift  every generated file equals what scripts/generate.js writes now
+ *   drift  every generated file, and every generated hosted-tools region of the docs, equals what
+ *          scripts/generate.js writes now
  *   copy   the copy rules hold in every tracked text file
  *   skill  every skills/<name>/SKILL.md has valid frontmatter
  *   facts  MAINTAINERS.md names Blowhorn <minimumAppVersion> and the docs carry listing.json's urls;
- *          package.json's version, homepage and repository agree with them
+ *          package.json's version, homepage and repository agree with them; the hand-written copy
+ *          around the generated hosted-tools regions (and listing.json's longDescription) states no
+ *          tool count and names no tool or scope hosted/schemas/hosted-mcp-tools.json does not serve
  *   logo   listing.json's logo.png is a 512x512 PNG
  *   pack   the npm tarball holds exactly the launcher's files
  *
@@ -21,6 +24,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const generate = require("./generate.js");
+const toolsDocs = require("./tools-docs.js");
 
 const ROOT = path.join(__dirname, "..");
 const RULE_FILES = [path.relative(ROOT, __filename), "test/check.test.js"];
@@ -34,16 +38,22 @@ function drift() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "blowhorn-mcp-generate-"));
   try {
     const stale = [];
-    for (const file of generate.write(tmp)) {
+    let written;
+    try {
+      written = generate.write(tmp);
+    } catch (err) {
+      fail(["Generated files cannot be written:", err.message]);
+    }
+    for (const file of written) {
       const want = fs.readFileSync(path.join(tmp, file), "utf8");
       const have = fs.existsSync(path.join(ROOT, file)) ? fs.readFileSync(path.join(ROOT, file), "utf8") : null;
       if (have === null) stale.push(`  ${file}: missing`);
-      else if (have !== want) stale.push(`  ${file}: differs from what scripts/generate.js writes`);
+      else if (have !== want) stale.push(`  ${file}: ${file in toolsDocs.DOC_REGIONS ? `a generated hosted-tools region differs from what scripts/generate.js writes from ${toolsDocs.CONTRACT_FILE}` : "differs from what scripts/generate.js writes"}`);
     }
     if (stale.length) {
-      fail(["Generated files are out of date with listing/listing.json and package.json:", ...stale, "Run `make generate` and commit the result. Never hand-edit a generated file."]);
+      fail([`Generated files are out of date with listing/listing.json, package.json and ${toolsDocs.CONTRACT_FILE}:`, ...stale, "Run `make generate` and commit the result. Never hand-edit a generated file or a generated region."]);
     }
-    process.stdout.write("ok generated files match listing/listing.json and package.json\n");
+    process.stdout.write(`ok generated files match listing/listing.json, package.json and ${toolsDocs.CONTRACT_FILE}\n`);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -183,11 +193,26 @@ function factProblems(listing, pkg, readDoc) {
   return problems;
 }
 
+/**
+ * Problem strings for the hand-written tool copy: every doc with generated hosted-tools regions
+ * (outside them) and listing.json's longDescription, which marketplace forms take as written.
+ */
+function toolCopyProblems(listing, contract, readDoc) {
+  const problems = [];
+  for (const file of Object.keys(toolsDocs.DOC_REGIONS)) problems.push(...toolsDocs.handCopyProblems(file, readDoc(file), contract));
+  problems.push(...toolsDocs.handCopyProblems("listing/listing.json longDescription", listing.longDescription, contract));
+  return problems;
+}
+
 function facts() {
   const { listing, pkg } = generate.readSources();
-  const problems = factProblems(listing, pkg, (file) => fs.readFileSync(path.join(ROOT, file), "utf8"));
+  const readDoc = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
+  const problems = factProblems(listing, pkg, readDoc);
   if (problems.length) fail(["The docs and package.json disagree with listing/listing.json:", ...problems]);
+  const tools = toolCopyProblems(listing, toolsDocs.readContract(), readDoc);
+  if (tools.length) fail([`Hand-written copy disagrees with ${toolsDocs.CONTRACT_FILE}:`, ...tools, "Tool counts and tool tables live only in the generated hosted-tools regions: edit the contract and run `make generate`."]);
   process.stdout.write("ok docs and package.json match listing/listing.json's minimumAppVersion and urls\n");
+  process.stdout.write(`ok hand-written tool copy states no count and names only tools and scopes ${toolsDocs.CONTRACT_FILE} serves\n`);
 }
 
 /** { width, height } from a PNG's signature and IHDR chunk, or null when `buf` is not a PNG. */
@@ -241,7 +266,7 @@ function pack() {
 
 const CHECKS = { drift, copy, skill, facts, logo, pack };
 
-module.exports = { pngSize, frontmatter, factProblems, packFiles, RULES, rulesFor };
+module.exports = { pngSize, frontmatter, factProblems, toolCopyProblems, packFiles, RULES, rulesFor };
 
 if (require.main === module) {
   const names = process.argv.slice(2);

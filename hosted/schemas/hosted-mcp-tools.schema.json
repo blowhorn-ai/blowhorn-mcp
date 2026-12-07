@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/blowhorn-ai/blowhorn-mcp/hosted/schemas/hosted-mcp-tools.schema.json",
+  "title": "Hosted MCP tool contract",
+  "description": "The shape of hosted-mcp-tools.json: every tool Cloud's /mcp lists, per Cloud version. scripts/tools-contract.js checks this shape first, then the rules a schema cannot say (a tool in a floor is a served operation, floors rise and never drop a tool, a scope's suffix matches the access). scripts/generate.js renders the tool tables and counts in README.md, llms-install.md, skills/blowhorn/SKILL.md and hosted/README.md from it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operations", "belowFloor", "floors"],
+  "properties": {
+    "$schema": { "const": "./hosted-mcp-tools.schema.json" },
+    "$comment": { "type": "string" },
+    "operations": {
+      "description": "Every operation meshery/schemas annotates with x-mcp, in the order the public tool tables list them.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/operation" }
+    },
+    "belowFloor": {
+      "description": "The tools a Cloud version below the first floor lists.",
+      "$ref": "#/$defs/toolSet"
+    },
+    "floors": {
+      "description": "Lowest first. A live Cloud version gets the highest floor it meets.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/floor" }
+    }
+  },
+  "$defs": {
+    "toolName": {
+      "description": "The tool name, equal to the Cloud operationId.",
+      "type": "string",
+      "pattern": "^[a-z][A-Za-z0-9]*$"
+    },
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "access", "scope", "served", "summary"],
+      "properties": {
+        "name": { "$ref": "#/$defs/toolName" },
+        "access": {
+          "description": "read for a GET tool, write for any other. A tool that both reads and writes is a write.",
+          "enum": ["read", "write"]
+        },
+        "scope": {
+          "description": "The OAuth scope the operation's x-mcp annotation names (meshery/schemas McpScope, the source of the allowed values; this file does not copy that list). A read names a <area>:read scope and a write a <area>:write scope.",
+          "type": "string",
+          "pattern": "^[a-z][a-z_]*:(read|write)$"
+        },
+        "served": {
+          "description": "Whether Cloud lists the tool. false is contract-only: in no floor.",
+          "type": "boolean"
+        },
+        "summary": {
+          "description": "What the tool does, one sentence for a person or a model choosing a tool. The public tool tables print it as written.",
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[^|\\n]*[.]$"
+        },
+        "note": { "type": "string", "minLength": 1 }
+      }
+    },
+    "toolSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required", "optional"],
+      "properties": {
+        "required": { "type": "array", "items": { "$ref": "#/$defs/toolName" } },
+        "optional": { "type": "array", "items": { "$ref": "#/$defs/toolName" } }
+      }
+    },
+    "floor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "production", "staging", "required", "optional"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*$" },
+        "production": { "description": "The first production Cloud version (X.Y.Z) that lists this set.", "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$" },
+        "staging": { "description": "The first staging Cloud build number that lists this set.", "type": "string", "pattern": "^[0-9]+$" },
+        "required": { "type": "array", "items": { "$ref": "#/$defs/toolName" } },
+        "optional": { "type": "array", "items": { "$ref": "#/$defs/toolName" } }
+      }
+    }
+  }
+}

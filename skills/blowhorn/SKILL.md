@@ -1,6 +1,6 @@
 ---
 name: blowhorn
-description: Use when the user wants to see Blowhorn connections, events, content or schedules through the hosted MCP server at https://mcp.blowhorn.ai. Covers signing in with OAuth, reading, and writing content items that go out on the person's own schedule, so confirm content with the user before writing.
+description: Use when the user wants to see Blowhorn connections, events, content, schedules or uploaded media through the hosted MCP server at https://mcp.blowhorn.ai. Covers signing in with OAuth, reading, uploading images and video through the person's Google Drive, and writing content items that go out on the person's own schedule, so confirm content with the user before writing.
 ---
 
 # Blowhorn
@@ -10,24 +10,33 @@ the hosted server at <https://mcp.blowhorn.ai>. The user signs in with a
 Blowhorn account through OAuth. The client registers itself, so there is no
 key to copy and no server to start.
 
-The hosted server exposes ten read tools, two content write tools and two media upload tools:
+<!-- BEGIN GENERATED hosted-tools:skill: scripts/generate.js writes this from hosted/schemas/hosted-mcp-tools.json; edit that file and run make generate -->
+The hosted server lists 14 tools: ten read and four write.
 
-| Tool | What it returns |
-|------|-----------------|
-| `getConnections` | Connected profiles: `connections`, `totalCount` and `statusSummary`. With `kind`, `status` or `type` set, `statusSummary` counts the same filtered set as `totalCount` (a filter that matches nothing gives zeros or no summary). Until Cloud ships that, a filtered `statusSummary` can still count every kind (blowhorn-mcp#70): trust `totalCount` and `connections`. |
-| `getEvents` | Activity events. |
-| `getContentItem` | One content item. |
-| `listContentItems` | Content items. |
-| `listSchedules` | Schedules. |
-| `getScheduleById` | One schedule. |
-| `getPlatformSessions` | Where each social account is signed in (takes `organizationId`). |
-| `insertContentItem` | Saves new content, which goes out on the person's own schedule from the Blowhorn desktop app. Needs `content:write`; never publishes directly. |
-| `updateContentItem` | Saves an edit, which goes out on the person's own schedule. Needs `content:write` and `expectedFingerprint`; never approves or publishes directly. |
-| `getMediaAssetQuota` | Upload limits, and `driveConnections`, the caller's own live Google Drive connections (empty when none). |
-| `listMediaAssets` | Uploaded media assets. |
-| `getMediaAsset` | One uploaded media asset. |
-| `createMediaAsset` | Starts an upload to the person's Google Drive and returns a one-file session URL. Needs `content:write` and a Drive connection. |
-| `completeMediaAsset` | Checks the uploaded file and makes the asset `ready`. Needs `content:write`. |
+| Tool | Access | Scope | What it does |
+|------|--------|-------|--------------|
+| `listContentItems` | Read | `content:read` | Lists content items. |
+| `getContentItem` | Read | `content:read` | Reads one content item. |
+| `getEvents` | Read | `events:read` | Lists activity events. |
+| `getConnections` | Read | `connections:read` | Lists connected profiles: `connections`, `totalCount` and `statusSummary`. |
+| `listSchedules` | Read | `schedule:read` | Lists schedules. |
+| `getScheduleById` | Read | `schedule:read` | Reads one schedule. |
+| `getPlatformSessions` | Read | `connections:read` | Shows where each social account is signed in (takes `organizationId`). |
+| `insertContentItem` | Write | `content:write` | Saves new content, which goes out on the person's own schedule from the Blowhorn desktop app; never publishes directly. |
+| `updateContentItem` | Write | `content:write` | Saves an edit, which goes out on the person's own schedule; needs `expectedFingerprint` and never approves or publishes directly. |
+| `getMediaAssetQuota` | Read | `content:read` | Shows the upload limits and `driveConnections`, the caller's own live Google Drive connections (empty when none). |
+| `listMediaAssets` | Read | `content:read` | Lists uploaded media assets. |
+| `getMediaAsset` | Read | `content:read` | Reads one uploaded media asset. |
+| `createMediaAsset` | Write | `content:write` | Starts an upload to the person's Google Drive and returns a one-file session URL; needs a Drive connection. |
+| `completeMediaAsset` | Write | `content:write` | Checks the uploaded file and makes the asset `ready`. |
+<!-- END GENERATED hosted-tools:skill -->
+
+A write tool needs the scope its row names; a token without it is refused
+with `403` `insufficient_scope`. `getConnections` counts: with `kind`,
+`status` or `type` set, `statusSummary` counts the same filtered set as
+`totalCount` (a filter that matches nothing gives zeros or no summary). Until
+Cloud ships that, a filtered `statusSummary` can still count every kind
+(blowhorn-mcp#70): trust `totalCount` and `connections`.
 
 ## How to work
 

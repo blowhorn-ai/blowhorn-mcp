@@ -5,6 +5,25 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Hosted tool contract: every operation in
+  `hosted/schemas/hosted-mcp-tools.json` names its own scope, reads included
+  (`content:read`, `connections:read`, `events:read`, `schedule:read`,
+  `account:read`), as Cloud's catalog does, plus a one-line summary. A new
+  machine schema, `hosted/schemas/hosted-mcp-tools.schema.json`, holds the
+  file's shape, and a read must name a `:read` scope and a write a `:write`
+  one. No tool, floor or scope changes for the existing tools.
+- Hosted smoke: the write-scope check derives each write tool's scope from
+  the contract instead of one `content:write` for all, and a `403` whose
+  challenge names another scope than the contract's fails, naming the tool.
+  With today's tools every message reads as before.
+- Docs: the tool tables and counts in the README (new `## Tools` section),
+  `llms-install.md`, the skill and `hosted/README.md` (new `## Tool floors`)
+  are generated from the contract by `make generate`, and `make check` fails
+  when they drift or when hand-written copy, the listing's long description
+  included, states a tool count or names a tool or scope the contract does
+  not serve. Fixed drift on master: the hosted README's "seven reads" and the
+  skill's frontmatter, which did not mention uploads.
+
 - Hosted smoke: `mcp-get-landing` and `mcp-get-landing-root` ignore a
   Cloudflare Insights beacon the blowhorn.ai zone may append to the HTML.
   The Worker's page still has no script, and the CSP still does not allow

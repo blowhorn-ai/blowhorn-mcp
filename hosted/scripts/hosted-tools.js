@@ -17,14 +17,38 @@ const freeze = (list) => Object.freeze([...list]);
 /** The pre-U6 sets: the six reads, with getPlatformSessions optional. */
 export const BELOW_FLOOR_REQUIRED = freeze(TOOLS_CONTRACT.belowFloor.required);
 export const BELOW_FLOOR_OPTIONAL = freeze(TOOLS_CONTRACT.belowFloor.optional);
-/** Tools that write: they need content:write (a content item saved for the person's schedule, or a file upload). */
+/** Tools that write (a content item saved for the person's schedule, or a file upload); each needs its own `scope`. */
 export const WRITE_TOOLS = freeze(TOOLS_CONTRACT.operations.filter((o) => o.access === "write").map((o) => o.name));
-/** The scope a write tool needs. */
-export const WRITE_SCOPE = TOOLS_CONTRACT.operations.find((o) => o.access === "write")?.scope;
+/** Tool name to the OAuth scope its x-mcp annotation names, reads included. */
+export const TOOL_SCOPES = Object.freeze(Object.fromEntries(TOOLS_CONTRACT.operations.map((o) => [o.name, o.scope])));
+/** Every distinct scope a write tool needs, in contract order. */
+export const WRITE_SCOPES = freeze(new Set(WRITE_TOOLS.map((n) => TOOL_SCOPES[n])));
+
+/** The scope `tool` needs. Throws for a name the contract does not list: a guess would test the wrong scope. */
+export function scopeOf(tool) {
+  const scope = TOOL_SCOPES[tool];
+  if (!scope) throw new Error(`${tool} is not an operation in schemas/hosted-mcp-tools.json`);
+  return scope;
+}
+
+/**
+ * `tools` grouped by the scope each needs, as "a, b without s1; c without s2" in first-seen order.
+ * With one scope it reads "a, b without s1".
+ */
+export function describeWithoutScope(tools) {
+  const byScope = new Map();
+  for (const t of tools) byScope.set(scopeOf(t), [...(byScope.get(scopeOf(t)) ?? []), t]);
+  return [...byScope].map(([scope, names]) => `${names.join(", ")} without ${scope}`).join("; ");
+}
+
 /** The tool that publishes the media limits and the caller's Drive connections. */
 export const MEDIA_QUOTA_TOOL = "getMediaAssetQuota";
 /** The tool that starts a media upload. */
 export const MEDIA_CREATE_TOOL = "createMediaAsset";
+/** The tool that finishes a media upload. */
+export const MEDIA_COMPLETE_TOOL = "completeMediaAsset";
+/** The scopes a token needs for the media create and upload steps, joined for messages ("content:write"). */
+export const MEDIA_WRITE_SCOPES = [...new Set([MEDIA_CREATE_TOOL, MEDIA_COMPLETE_TOOL].map(scopeOf))].join(" and ");
 
 /**
  * { required, optional, floor, version } for `kind` ("production" or "staging") at the live

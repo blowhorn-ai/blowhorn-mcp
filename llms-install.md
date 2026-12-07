@@ -32,17 +32,17 @@ secrets.
 
 Restart Cline (or reload the editor window). When Cline asks you to sign in
 to Blowhorn, do that. The `blowhorn` server should show as connected in
-Cline's MCP Servers view, with its tools listed. At Cloud 1.0.405 and later
-the hosted server lists 14 tools. Ten read: `getConnections`, `getEvents`,
-`getContentItem`, `listContentItems`, `listSchedules`, `getScheduleById`,
-`getPlatformSessions`, `getMediaAssetQuota`, `listMediaAssets` and
-`getMediaAsset`. Four write, and need the `content:write` scope:
-`insertContentItem` and `updateContentItem` save content, which goes out on
-the person's own schedule from the Blowhorn desktop app (or waits for a
-person's approval, where the organization's plan includes approval), and
-`createMediaAsset` and `completeMediaAsset` upload an image or video. None of
-them publish directly, approve or run a schedule. `updateContentItem`
-requires `expectedFingerprint`.
+Cline's MCP Servers view, with its tools listed.
+
+<!-- BEGIN GENERATED hosted-tools:summary: scripts/generate.js writes this from hosted/schemas/hosted-mcp-tools.json; edit that file and run make generate -->
+At Cloud 1.0.405 and later the hosted server lists 14 tools. Ten read: `listContentItems`, `getContentItem`, `getEvents`, `getConnections`, `listSchedules`, `getScheduleById`, `getPlatformSessions`, `getMediaAssetQuota`, `listMediaAssets` and `getMediaAsset`. Four write: `insertContentItem`, `updateContentItem`, `createMediaAsset` and `completeMediaAsset` need the `content:write` scope. [Tools](https://github.com/blowhorn-ai/blowhorn-mcp#tools) lists what each does and the scope each names.
+<!-- END GENERATED hosted-tools:summary -->
+
+The content writes save content, which goes out on the person's own schedule
+from the Blowhorn desktop app (or waits for a person's approval, where the
+organization's plan includes approval), and the media writes upload an image
+or video. No tool publishes directly, approves or runs a schedule.
+`updateContentItem` requires `expectedFingerprint`.
 
 `getConnections` answers a page with `connections`, `totalCount` and an
 optional `statusSummary`. When `kind`, `status` or `type` is set,

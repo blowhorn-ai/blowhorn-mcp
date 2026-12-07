@@ -3,18 +3,22 @@
 "use strict";
 /*
  * Writes every marketplace listing file from listing/listing.json and
- * package.json, the only two places those facts live. Never hand-edit an
- * output: change a source and run `make generate`; `make check` fails when
- * an output drifts from what this script writes.
+ * package.json, the only two places those facts live, and the generated
+ * hosted-tools regions of the docs from hosted/schemas/hosted-mcp-tools.json
+ * (scripts/tools-docs.js). Never hand-edit an output: change a source and run
+ * `make generate`; `make check` fails when an output drifts from what this
+ * script writes.
  *
  *   node scripts/generate.js            write the outputs into the repo
  *   node scripts/generate.js --out DIR  write them under DIR instead
  *
- * Every output is stable 2-space JSON with a trailing newline, so running
- * it twice changes nothing.
+ * Every listing output is stable 2-space JSON with a trailing newline, and a
+ * doc changes only between its region markers, so running it twice changes
+ * nothing.
  */
 const fs = require("node:fs");
 const path = require("node:path");
+const toolsDocs = require("./tools-docs.js");
 
 const ROOT = path.join(__dirname, "..");
 
@@ -178,7 +182,7 @@ function render(root = ROOT) {
   const { listing, pkg } = readSources(root);
   const out = {};
   for (const [file, doc] of Object.entries(outputs(listing, pkg))) out[file] = serialize(doc);
-  return out;
+  return { ...out, ...toolsDocs.renderDocs(root) };
 }
 
 /** Write every output under `outDir`; returns the relative paths written. */
@@ -204,10 +208,19 @@ if (require.main === module) {
   }
   // Refuse to write from a listing.json its own schema rejects.
   const { validateFile } = require("./validate.js");
-  const errors = validateFile(path.join(ROOT, "listing/listing.json"), "listing/listing.json");
-  if (errors.length) {
-    process.stderr.write(`listing/listing.json is invalid:\n${errors.map((e) => `  ${e}`).join("\n")}\n`);
+  for (const source of ["listing/listing.json", toolsDocs.CONTRACT_FILE]) {
+    const errors = validateFile(path.join(ROOT, source), source);
+    if (errors.length) {
+      process.stderr.write(`${source} is invalid:\n${errors.map((e) => `  ${e}`).join("\n")}\n`);
+      process.exit(1);
+    }
+  }
+  let written;
+  try {
+    written = write(outDir);
+  } catch (err) {
+    process.stderr.write(`generate: ${err.message}\n`);
     process.exit(1);
   }
-  for (const file of write(outDir)) process.stdout.write(`wrote ${path.relative(process.cwd(), path.join(outDir, file)) || file}\n`);
+  for (const file of written) process.stdout.write(`wrote ${path.relative(process.cwd(), path.join(outDir, file)) || file}\n`);
 }

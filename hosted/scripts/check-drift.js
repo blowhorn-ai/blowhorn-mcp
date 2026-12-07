@@ -31,7 +31,7 @@ try {
   process.stdout.write("ok hosted vendored schemas match SOURCES.json\n");
   process.stdout.write("ok hosted error registry validates against ErrorDefinition\n");
   process.stdout.write("ok hosted org-required schema matches the vendored YAML\n");
-  process.stdout.write("ok hosted tool floors are consistent with the served operations\n");
+  process.stdout.write("ok hosted tool contract matches its schema, and the floors are consistent with the served operations\n");
 } catch (err) {
   fail(`hosted check-drift: ${err.message}`);
 }

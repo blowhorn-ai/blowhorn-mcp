@@ -49,7 +49,7 @@ import { DOCS_URL, LANDING_HEADERS, LOGO_SVG, REPO_URL, SITE_URL } from "../src/
 import { AUTHORIZATION_SERVER, PUBLIC_ORIGIN, metadataPath, protectedResourceMetadata } from "../src/metadata.js";
 import { defaultUrl } from "./check-cloud-version.js";
 import { checkConnectionsPage, judgeFilteredPage } from "./connections-summary.js";
-import { BELOW_FLOOR_OPTIONAL, BELOW_FLOOR_REQUIRED, MEDIA_CREATE_TOOL, MEDIA_QUOTA_TOOL, WRITE_SCOPE, WRITE_TOOLS, expectedToolsForCloudVersion, floorVersionRequiring } from "./hosted-tools.js";
+import { BELOW_FLOOR_OPTIONAL, BELOW_FLOOR_REQUIRED, MEDIA_COMPLETE_TOOL, MEDIA_CREATE_TOOL, MEDIA_QUOTA_TOOL, MEDIA_WRITE_SCOPES, WRITE_SCOPES, WRITE_TOOLS, describeWithoutScope, expectedToolsForCloudVersion, floorVersionRequiring, scopeOf } from "./hosted-tools.js";
 
 const HOSTED = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PRM_SCHEMA = JSON.parse(readFileSync(path.join(HOSTED, "schemas", "protected-resource.schema.json"), "utf8"));
@@ -1034,9 +1034,17 @@ function markedArguments(tool, organization) {
 /** Whether a granted scope string (space separated) names `scope`. */
 const hasScope = (granted, scope) => typeof granted === "string" && granted.split(/\s+/).includes(scope);
 
+/** The scope="..." parameter of a WWW-Authenticate challenge, split on spaces, or null when it has none. */
+const challengeScopes = (challenge) => {
+  const m = /\bscope="([^"]*)"/i.exec(challenge ?? "");
+  return m ? m[1].split(/\s+/).filter(Boolean) : null;
+};
+
 /**
- * The token has no content:write, so every write tool Cloud lists at this version must be refused
- * with RFC 6750 403 insufficient_scope. Anything else, a success above all, fails.
+ * The token holds no write scope, so every write tool Cloud lists at this version must be refused
+ * with RFC 6750 403 insufficient_scope. Anything else, a success above all, fails. Each tool's scope
+ * is its own, from the contract; a challenge that names a scope must name that one, which holds the
+ * contract's scope to Cloud's catalog.
  */
 async function checkWriteScope(ctx, label, client, tools, seen, writeTools) {
   const { report, env } = ctx;
@@ -1052,16 +1060,18 @@ async function checkWriteScope(ctx, label, client, tools, seen, writeTools) {
     let why;
     try {
       const result = await client.callTool({ name: tool.name, arguments: markedArguments(tool, fromEnv(env, "organization")) });
-      why = result.isError ? "returned HTTP 200 with an isError result, not a 403" : `SUCCEEDED without ${WRITE_SCOPE}`;
+      why = result.isError ? "returned HTTP 200 with an isError result, not a 403" : `SUCCEEDED without ${scopeOf(tool.name)}`;
     } catch (err) {
       const answer = seen.at(-1);
       const refused = answer?.status === 403 && (/insufficient_scope/i.test(answer.challenge) || /insufficient_scope/i.test(String(err?.message)));
+      const named = refused ? challengeScopes(answer.challenge) : null;
       if (!refused) why = `failed: HTTP ${answer?.status ?? "(none)"} ${String(err?.message ?? err).slice(0, 160)}`;
+      else if (named && !named.includes(scopeOf(tool.name))) why = `was refused for scope "${named.join(" ")}", but the contract says it needs ${scopeOf(tool.name)}`;
     }
     if (why) problems.push(`tools/call ${tool.name} ${why} (expected 403 insufficient_scope)`);
   }
   if (problems.length) report.fail(name, problems.join("; "));
-  else report.pass(name, `tools/call ${writeTools.join(", ")} without ${WRITE_SCOPE} each refused with 403 insufficient_scope`);
+  else report.pass(name, `tools/call ${describeWithoutScope(writeTools)} each refused with 403 insufficient_scope`);
 }
 
 /** The JSON a tool result carries: structuredContent, else the first text block parsed as JSON. */
@@ -1240,7 +1250,7 @@ const pixelPayload = () => ({
 });
 
 /**
- * A token that holds content:write on an account with no Drive connection: createMediaAsset, naming no
+ * A token that holds createMediaAsset's scope on an account with no Drive connection: createMediaAsset, naming no
  * connection, must answer 404 with meshery_cloud-3880 (no live Drive connection), and nothing is created.
  */
 async function checkMediaCreateWithoutDrive(ctx, label, client, tools, seen) {
@@ -1264,7 +1274,7 @@ async function checkMediaCreateWithoutDrive(ctx, label, client, tools, seen) {
 
 /**
  * The full upload: createMediaAsset, PUT the pixel to the Drive session URL (no Authorization header; Cloud
- * is not in the path), completeMediaAsset. It needs a Drive-connected account and a token with content:write;
+ * is not in the path), completeMediaAsset. It needs a Drive-connected account and a token with both tools' scopes;
  * with either missing it is a named skip. The session URL is a one-file bearer grant: it is added to the
  * redaction set and never printed. Nothing here signs in to Google or consents to Drive.
  */
@@ -1276,8 +1286,8 @@ async function checkMediaUpload(ctx, label, client, tools, quota) {
   else if (!quota.driveConnections.length) unmet.push("no Drive-connected test account (driveConnections is empty)");
   if (unmet.length) return report.skip(name, `full upload skipped: ${unmet.join("; ")}`);
   const create = tools.find((t) => t.name === MEDIA_CREATE_TOOL);
-  const complete = tools.find((t) => t.name === "completeMediaAsset");
-  if (!create || !complete) return report.fail(name, `${MEDIA_CREATE_TOOL} and completeMediaAsset must both be listed`);
+  const complete = tools.find((t) => t.name === MEDIA_COMPLETE_TOOL);
+  if (!create || !complete) return report.fail(name, `${MEDIA_CREATE_TOOL} and ${MEDIA_COMPLETE_TOOL} must both be listed`);
   const organization = fromEnv(env, "organization");
   const payload = pixelPayload();
   // Several Drive connections and none named is a 400: name the first of the caller's own.
@@ -1325,10 +1335,10 @@ async function checkMediaUpload(ctx, label, client, tools, quota) {
 /**
  * initialize, tools/list and one read tools/call through the official SDK client with a static Bearer header.
  * tools/list must equal the exact set for the live Cloud version. `withoutWriteScope` says the token was
- * minted without content:write, so every write tool is also called and must be refused. `scope` is the
- * scope string the authorization server granted, when known: a token minted without content:write whose
- * granted scope names it fails, and its write tools are not called. `writeToken` declares a token supplied
- * with content:write: it is the only kind the media create and upload steps run for. `mcpPath` is the MCP
+ * minted without any write scope, so every write tool is also called and must be refused. `scope` is the
+ * scope string the authorization server granted, when known: a token minted without write scopes whose
+ * granted scope names one fails, and its write tools are not called. `writeToken` declares a token supplied
+ * with the media writes' scopes: it is the only kind the media create and upload steps run for. `mcpPath` is the MCP
  * URL to connect to ("/mcp" by default, or "/", the root). `catalogOnly` stops after initialize and the
  * exact tools/list: the root pass checks that a root-audience token gets the same catalog, not every tool again.
  */
@@ -1383,17 +1393,17 @@ export async function checkSignedIn(ctx, label, token, { withoutWriteScope = fal
     else report.pass(`${label}-tools-list`, `${detail} (Cloud ${ctx.cloud.kind} ${expected.version})`);
     if (catalogOnly) return;
 
-    const overGranted = withoutWriteScope && hasScope(scope, WRITE_SCOPE);
+    const overGranted = withoutWriteScope ? WRITE_SCOPES.filter((s) => hasScope(scope, s)) : [];
     const writeTools = WRITE_TOOLS.filter((n) => expected.required.includes(n));
-    if (overGranted) {
-      report.fail(`${label}-write-scope`, `the authorization server granted ${WRITE_SCOPE} to a token minted without it (granted scope: ${scope}); no write tool was called`);
+    if (overGranted.length) {
+      report.fail(`${label}-write-scope`, `the authorization server granted ${overGranted.join(", ")} to a token minted without it (granted scope: ${scope}); no write tool was called`);
     } else if (withoutWriteScope) {
       if (writeTools.length) await checkWriteScope(ctx, label, client, tools, answers, writeTools);
       else report.skip(`${label}-write-scope`, `Cloud ${ctx.cloud.kind} ${expected.version} is below the write-tool floor ${floorVersionRequiring(ctx.cloud.kind, WRITE_TOOLS[0])}; no write tools to refuse`);
     } else if (writeToken) {
-      report.skip(`${label}-write-scope`, `this is the supplied ${WRITE_SCOPE} token, so a write tool is not refused; the media steps below use it`);
+      report.skip(`${label}-write-scope`, `this is the supplied ${MEDIA_WRITE_SCOPES} token, so a write tool is not refused; the media steps below use it`);
     } else {
-      report.skip(`${label}-write-scope`, `this token's scopes are not known to be without ${WRITE_SCOPE}; only the test-account sign-in is checked`);
+      report.skip(`${label}-write-scope`, `this token's scopes are not known to be without ${WRITE_SCOPES.join(", ")}; only the test-account sign-in is checked`);
     }
 
     // The media floor: the quota says whether this account has a Drive connection, which decides what the create and upload can do.
@@ -1552,7 +1562,7 @@ export async function run({ base: rawBase, env = process.env, fetch: fetchImpl =
     report.skip("mcp-token", `MCP OAuth token path skipped: ${ENV_NAMES.mcpToken.join(" and ")} are unset (need a user token bound to aud ${base}/mcp)`);
   }
   if (writeToken) {
-    report.note(`write token path: ${writeToken.name} (declared to hold ${WRITE_SCOPE}; runs the media create and upload steps)`);
+    report.note(`write token path: ${writeToken.name} (declared to hold ${MEDIA_WRITE_SCOPES}; runs the media create and upload steps)`);
     await step("write-token", () => checkSignedIn(ctx, "write-token", writeToken.value, { writeToken: true }));
   }
   const issuerOrigin = as?.authorization_endpoint ? new URL(as.authorization_endpoint).origin : undefined;
@@ -1617,7 +1627,7 @@ servers and registers one OAuth client named "${CLIENT_NAME_PREFIX} <UTC time>".
 
   --base URL                     origin to test (default ${PUBLIC_ORIGIN}, or SMOKE_HOSTED_BASE)
   SMOKE_HOSTED_TOKEN             MCP OAuth user token for aud <base>/mcp (or BLOWHORN_MCP_TOKEN)
-  SMOKE_HOSTED_WRITE_TOKEN       optional token holding content:write: runs the media create and upload steps
+  SMOKE_HOSTED_WRITE_TOKEN       optional token holding ${MEDIA_WRITE_SCOPES}: runs the media create and upload steps
   BLOWHORN_CLOUD_TOKEN           legacy Cloud API token, checked as its own path
   SMOKE_HOSTED_WRONG_AUD_TOKEN   a token for another audience, must be refused
   SMOKE_HOSTED_ORGANIZATION_ID   organizationId for the read tools/call (or BLOWHORN_CLOUD_ORGANIZATION)

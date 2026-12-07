@@ -19,7 +19,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import { DEFAULT_BASE } from "../src/proxy.js";
 import { LANDING_HEADERS, landingPage } from "../src/landing.js";
 import { AUTHORIZATION_SERVER, PRM_PATH, PRM_ROOT, PUBLIC_ORIGIN, protectedResourceMetadata } from "../src/metadata.js";
-import { TOOLS_CONTRACT, WRITE_TOOLS, expectedToolsForCloudVersion } from "../scripts/hosted-tools.js";
+import { TOOLS_CONTRACT, TOOL_SCOPES, WRITE_SCOPES, WRITE_TOOLS, describeWithoutScope, expectedToolsForCloudVersion, scopeOf } from "../scripts/hosted-tools.js";
 import { toolsContractProblems } from "../scripts/tools-contract.js";
 import { CLIENT_NAME_PREFIX, ENV_NAMES, EXPECTED_TOOLS, OPTIONAL_TOOLS, REDIRECT_URI, STAGING_ACCOUNT_UNPROVISIONED, USER_AGENT, WRONG_AUDIENCE_RESOURCE, run } from "../scripts/smoke-hosted.js";
 
@@ -346,7 +346,9 @@ async function mockOrigin(t, options = {}) {
           return json(404, { code: "meshery_cloud-3880", severity: "ERROR", short_description: ["No live Google Drive connection"] });
         }
         if (body?.method === "tools/call" && WRITE_TOOLS.includes(body.params?.name) && !options.writeSucceeds && !(options.writeSucceedsFor ?? []).includes(body.params.name)) {
-          return json(403, { error: "insufficient_scope" }, { "WWW-Authenticate": `Bearer error="insufficient_scope", scope="content:write", resource_metadata="${prm}"` });
+          // Cloud names the scope its catalog gives the tool; options.challengeScope makes it name another.
+          const needed = options.challengeScope ?? TOOL_SCOPES[body.params.name];
+          return json(403, { error: "insufficient_scope" }, { "WWW-Authenticate": `Bearer error="insufficient_scope", scope="${needed}", resource_metadata="${prm}"` });
         }
         if (req.method === "GET") return json(405, {});
         return mcpAnswer(req, res, body, options.tools ?? EXPECTED_TOOLS, options);
@@ -968,9 +970,29 @@ test("the contract file: two floors above the pre-U6 set, getUser and getFeature
     }
     assert.strictEqual(TOOLS_CONTRACT.operations.find((o) => o.name === name).served, false);
   }
-  // Every write tool the contract lists is a content:write tool, the media writes included, and the media reads are not.
+  // Every operation names its own scope, reads included, exactly as Cloud's catalog does: the four writes
+  // need content:write today, and each read its own area's read scope.
   assert.deepStrictEqual([...WRITE_TOOLS].sort(), ["completeMediaAsset", "createMediaAsset", "insertContentItem", "updateContentItem"]);
   for (const name of MEDIA_READ_TOOLS) assert.ok(!WRITE_TOOLS.includes(name));
+  assert.deepStrictEqual(TOOL_SCOPES, {
+    listContentItems: "content:read",
+    getContentItem: "content:read",
+    getEvents: "events:read",
+    getConnections: "connections:read",
+    listSchedules: "schedule:read",
+    getScheduleById: "schedule:read",
+    getPlatformSessions: "connections:read",
+    insertContentItem: "content:write",
+    updateContentItem: "content:write",
+    getMediaAssetQuota: "content:read",
+    listMediaAssets: "content:read",
+    getMediaAsset: "content:read",
+    createMediaAsset: "content:write",
+    completeMediaAsset: "content:write",
+    getUser: "account:read",
+    getFeaturesByOrganization: "account:read",
+  });
+  assert.deepStrictEqual(WRITE_SCOPES, ["content:write"]);
   // Fail closed: no kind, no version and no unreadable version gets a list.
   for (const [kind, version] of [["production", "garbage"], ["production", "staging-latest"], ["staging", undefined], ["staging", "latest"], ["staging", "staging-"], ["name", "6568"], ["other", "1.0.405"], [undefined, "1.0.405"]]) {
     const e = expectedToolsForCloudVersion(kind, version);
@@ -991,10 +1013,15 @@ test("the contract file rules: a served-false tool in a floor, floors out of ord
   assert.match(problems((c) => c.belowFloor.optional.push("getFeaturesByOrganization")), /belowFloor names getFeaturesByOrganization, which Cloud does not serve/);
   assert.match(problems((c) => c.floors[1].required.push("deleteEverything")), /floor media names deleteEverything, which is not an operation/);
   assert.match(problems((c) => (c.floors[1].production = "1.0.397")), /floor media production 1\.0\.397 is not above the floor before it/);
-  assert.match(problems((c) => (c.floors[1].staging = "staging-latest")), /floor media has no numeric staging version/);
+  assert.match(problems((c) => (c.floors[1].staging = "staging-latest")), /does not match schemas\/hosted-mcp-tools\.schema\.json: #\/floors\/1\/staging/);
   assert.match(problems((c) => (c.floors[1].required = c.floors[1].required.filter((n) => n !== "insertContentItem"))), /floor media drops insertContentItem/);
   assert.match(problems((c) => (c.floors[1].required = c.floors[1].required.filter((n) => n !== "getMediaAsset"))), /getMediaAsset is served but the highest floor \(media\) lists it/);
-  assert.match(problems((c) => delete c.operations.find((o) => o.name === "createMediaAsset").scope), /write operation createMediaAsset names no scope/);
+  assert.match(problems((c) => delete c.operations.find((o) => o.name === "createMediaAsset").scope), /#\/operations\/12: Instance does not have required property "scope"/);
+  assert.match(problems((c) => delete c.operations.find((o) => o.name === "getEvents").scope), /#\/operations\/2: Instance does not have required property "scope"/);
+  assert.match(problems((c) => (c.operations.find((o) => o.name === "getEvents").scope = "events:write")), /read operation getEvents names scope "events:write", not a :read scope/);
+  assert.match(problems((c) => (c.operations.find((o) => o.name === "createMediaAsset").scope = "content:read")), /write operation createMediaAsset names scope "content:read", not a :write scope/);
+  assert.match(problems((c) => (c.operations[0].summary = "a | b.")), /#\/operations\/0\/summary/);
+  assert.match(problems((c) => (c.operations[0].sideEffect = "none")), /#\/operations\/0: Property "sideEffect" does not match additional properties schema/);
   assert.match(problems((c) => c.floors[0].required.push("listContentItems")), /floor U6 lists a tool twice/);
 });
 
@@ -1143,6 +1170,19 @@ test("a media write that succeeds without content:write fails the write-scope ch
   const inBand = await smoke(await production(t, { version: MEDIA.production, tools: MEDIA_TOOLS, writeIsError: true }), REFUSE_ACCOUNT);
   assert.strictEqual(inBand.status["user-token-write-scope"], "fail");
   assert.match(inBand.out, /FAIL user-token-write-scope: .*createMediaAsset returned HTTP 200 with an isError result, not a 403/);
+});
+
+test("each write is checked against its own scope: a 403 naming another scope fails, naming the tool and both scopes", async (t) => {
+  const { code, status, out } = await smoke(await production(t, { version: MEDIA.production, tools: MEDIA_TOOLS, challengeScope: "schedule:write" }), REFUSE_ACCOUNT);
+  assert.strictEqual(code, 1, out);
+  assert.strictEqual(status["user-token-write-scope"], "fail");
+  for (const name of WRITE_TOOLS) assert.match(out, new RegExp(`tools/call ${name} was refused for scope "schedule:write", but the contract says it needs ${scopeOf(name)}`));
+});
+
+test("scope messages group tools by the scope each needs, and an unknown tool has no scope to guess", () => {
+  assert.strictEqual(describeWithoutScope(["insertContentItem", "updateContentItem"]), "insertContentItem, updateContentItem without content:write");
+  assert.strictEqual(describeWithoutScope(["insertContentItem", "getEvents", "updateContentItem"]), "insertContentItem, updateContentItem without content:write; getEvents without events:read");
+  assert.throws(() => scopeOf("deleteEverything"), /deleteEverything is not an operation in schemas\/hosted-mcp-tools\.json/);
 });
 
 test("getMediaAssetQuota must answer driveConnections as an array: null or absent fails, a list is counted and never printed", async (t) => {

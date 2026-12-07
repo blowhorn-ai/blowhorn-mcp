@@ -8,17 +8,16 @@ streamable HTTP. You sign in with your Blowhorn account through OAuth, and
 the client registers itself, so there is no key to copy and nothing to run
 on your own computer.
 
-The hosted server lists 14 tools at Cloud 1.0.405 and later. Ten read:
-`getConnections`, `getEvents`, `getContentItem`, `listContentItems`,
-`listSchedules`, `getScheduleById`, `getPlatformSessions`,
-`getMediaAssetQuota`, `listMediaAssets` and `getMediaAsset`. An agent can
-review your connected profiles, your activity, your content, your schedules,
-where each social account is signed in and your uploaded media. Four write,
-and need the `content:write` scope: `insertContentItem` and
-`updateContentItem` save content, which then goes out on your own schedule
-from the Blowhorn desktop app, and `createMediaAsset` and `completeMediaAsset`
+<!-- BEGIN GENERATED hosted-tools:summary: scripts/generate.js writes this from hosted/schemas/hosted-mcp-tools.json; edit that file and run make generate -->
+At Cloud 1.0.405 and later the hosted server lists 14 tools. Ten read: `listContentItems`, `getContentItem`, `getEvents`, `getConnections`, `listSchedules`, `getScheduleById`, `getPlatformSessions`, `getMediaAssetQuota`, `listMediaAssets` and `getMediaAsset`. Four write: `insertContentItem`, `updateContentItem`, `createMediaAsset` and `completeMediaAsset` need the `content:write` scope. [Tools](#tools) lists what each does and the scope each names.
+<!-- END GENERATED hosted-tools:summary -->
+
+With the read tools an agent can review your connected profiles, your
+activity, your content, your schedules, where each social account is signed
+in and your uploaded media. The content writes save content, which then goes
+out on your own schedule from the Blowhorn desktop app, and the media writes
 upload an image or video (see [Upload images and video](#upload-images-and-video)).
-None of them publish directly, approve or run a schedule. If your
+No tool publishes directly, approves or runs a schedule. If your
 organization's plan includes approval before publishing, a written item waits
 for a person to approve it. Tool results never carry secrets.
 
@@ -75,21 +74,17 @@ This repo is also a Cursor and Grok Bot plugin (`.cursor-plugin/plugin.json`
 and `.cursor-plugin/mcp.json`). The plugin bundles the hosted MCP server and
 the [Blowhorn skill](skills/blowhorn/SKILL.md).
 
-- **Reads and guarded writes.** Ten read tools (`getConnections`,
-  `getEvents`, `getContentItem`, `listContentItems`, `listSchedules`,
-  `getScheduleById`, `getPlatformSessions`, `getMediaAssetQuota`,
-  `listMediaAssets` and `getMediaAsset`) review profiles, activity, content,
-  schedules, platform sessions and uploaded media. Two write tools
-  (`insertContentItem` and `updateContentItem`) need the `content:write`
-  scope and save content, which goes out on the person's own schedule from
-  the Blowhorn desktop app (or waits for a person's approval, where the
-  organization's plan includes approval). Two more (`createMediaAsset` and
-  `completeMediaAsset`) need the same scope and upload an image or video
-  through the person's Google Drive ([how](#upload-images-and-video)). The
-  server cannot publish directly, approve or run a schedule. Writes are
-  limited by a daily cap per organization on items created by AI apps
-  (`429`), take idempotency keys, and `updateContentItem` requires
-  `expectedFingerprint` in its input.
+- **Reads and guarded writes.** The plugin offers the hosted server's tools,
+  listed in [Tools](#tools) with the scope each needs. The reads review
+  profiles, activity, content, schedules, platform sessions and uploaded
+  media. The content writes save content, which goes out on the person's own
+  schedule from the Blowhorn desktop app (or waits for a person's approval,
+  where the organization's plan includes approval), and the media writes
+  upload an image or video through the person's Google Drive
+  ([how](#upload-images-and-video)). The server cannot publish directly,
+  approve or run a schedule. Writes are limited by a daily cap per
+  organization on items created by AI apps (`429`), take idempotency keys,
+  and `updateContentItem` requires `expectedFingerprint` in its input.
 - **`getConnections` counts.** A page carries `connections`, `totalCount` and
   an optional `statusSummary` (connections counted by status). When you set
   `kind`, `status` or `type`, `statusSummary` is counted over the same
@@ -178,15 +173,16 @@ Register the hosted server as a [Remote MCP](https://docs.arcade.dev/en/operate/
 3. Under Advanced settings, choose OAuth2 authorization. Leave Client ID, Client Secret, Authorization URL and Token URL empty so Arcade uses dynamic client registration with PKCE, the same pattern as [Arcade's Atlassian remote MCP guide](https://docs.arcade.dev/en/operate/governance/remote-mcp-servers/atlassian).
 4. Save, complete the Blowhorn OAuth sign-in, then pick the tools in an MCP Gateway.
 
-The hosted reads are `getConnections`, `getEvents`, `getContentItem`, `listContentItems`, `listSchedules`, `getScheduleById`, `getPlatformSessions`, `getMediaAssetQuota`, `listMediaAssets` and `getMediaAsset`. `insertContentItem` and `updateContentItem` need the `content:write` scope and save content that goes out on the person's own schedule from the Blowhorn desktop app. `createMediaAsset` and `completeMediaAsset` need the same scope and upload a file through the person's Google Drive. This server offers tools only: no prompts, resources or sampling. This is a connection you add in your Arcade project. It is not a public Arcade catalog listing.
+[Tools](#tools) lists every hosted tool and the scope each needs. The content writes save content that goes out on the person's own schedule from the Blowhorn desktop app, and the media writes upload a file through the person's Google Drive. This server offers tools only: no prompts, resources or sampling. This is a connection you add in your Arcade project. It is not a public Arcade catalog listing.
 
 ## Upload images and video
 
 An agent can attach an image or video to a content item. The bytes go from
 the agent straight to the person's own Google Drive; Cloud never carries
-them. The five media tools are `getMediaAssetQuota`, `listMediaAssets` and
+them. The media tools are `getMediaAssetQuota`, `listMediaAssets` and
 `getMediaAsset` (reads) and `createMediaAsset` and `completeMediaAsset`
-(writes, `content:write`). Only the `gdrive` backend is served.
+(writes; [Tools](#tools) names the scope each needs). Only the `gdrive`
+backend is served.
 
 **Before the first upload.** The person connects Google Drive once, in a
 browser, through `GET /api/integrations/gdrive/authorize` on the same Cloud
@@ -265,8 +261,37 @@ Past a pending cap, create answers `429` `meshery_cloud-3882` with
 | `meshery_cloud-3881` | 409 | Complete while the file is not in Drive yet: retry |
 | `meshery_cloud-3882` | 429 | Too many pending uploads |
 
-A token without `content:write` is refused with `403` `insufficient_scope`
-before any of these.
+A token without the scope a media write needs is refused with `403`
+`insufficient_scope` before any of these.
+
+## Tools
+
+The hosted server's tools at the newest Cloud version
+`hosted/schemas/hosted-mcp-tools.json` records. The scope is the one Cloud's
+catalog names for each tool (the operation's `x-mcp` scope in
+meshery/schemas). A token without a write tool's scope is refused with `403`
+`insufficient_scope`, and the challenge names the scope to ask for. Cloud
+does not yet require a read tool's scope: a token signed in with
+`openid offline_access` alone can call every read.
+
+<!-- BEGIN GENERATED hosted-tools:table: scripts/generate.js writes this from hosted/schemas/hosted-mcp-tools.json; edit that file and run make generate -->
+| Tool | Access | Scope | What it does |
+|------|--------|-------|--------------|
+| `listContentItems` | Read | `content:read` | Lists content items. |
+| `getContentItem` | Read | `content:read` | Reads one content item. |
+| `getEvents` | Read | `events:read` | Lists activity events. |
+| `getConnections` | Read | `connections:read` | Lists connected profiles: `connections`, `totalCount` and `statusSummary`. |
+| `listSchedules` | Read | `schedule:read` | Lists schedules. |
+| `getScheduleById` | Read | `schedule:read` | Reads one schedule. |
+| `getPlatformSessions` | Read | `connections:read` | Shows where each social account is signed in (takes `organizationId`). |
+| `insertContentItem` | Write | `content:write` | Saves new content, which goes out on the person's own schedule from the Blowhorn desktop app; never publishes directly. |
+| `updateContentItem` | Write | `content:write` | Saves an edit, which goes out on the person's own schedule; needs `expectedFingerprint` and never approves or publishes directly. |
+| `getMediaAssetQuota` | Read | `content:read` | Shows the upload limits and `driveConnections`, the caller's own live Google Drive connections (empty when none). |
+| `listMediaAssets` | Read | `content:read` | Lists uploaded media assets. |
+| `getMediaAsset` | Read | `content:read` | Reads one uploaded media asset. |
+| `createMediaAsset` | Write | `content:write` | Starts an upload to the person's Google Drive and returns a one-file session URL; needs a Drive connection. |
+| `completeMediaAsset` | Write | `content:write` | Checks the uploaded file and makes the asset `ready`. |
+<!-- END GENERATED hosted-tools:table -->
 
 ## Example prompts
 
@@ -297,9 +322,15 @@ never carry secrets, and tool arguments are never logged.
 ## Repository layout
 
 Files marked generated are written by `make generate` from
-[`listing/listing.json`](listing/listing.json) and `package.json`. Never
-hand-edit them: change the source and regenerate. `make check` fails when
-they drift.
+[`listing/listing.json`](listing/listing.json) and `package.json`. Files
+marked "regions" carry HTML comment blocks marked `BEGIN GENERATED
+hosted-tools` (tool tables, tool counts, the Cloud version floors) that `make generate`
+writes from
+[`hosted/schemas/hosted-mcp-tools.json`](hosted/schemas/hosted-mcp-tools.json),
+the one place the hosted tool list and each tool's scope live. Never
+hand-edit a generated file or region: change the source and regenerate.
+`make check` fails when they drift, and when the copy around a region states
+a tool count or names a tool or scope the contract does not serve.
 
 | Path | What it is | Generated |
 |------|------------|-----------|
@@ -315,14 +346,15 @@ they drift.
 | `.github/plugin/marketplace.json` | Copilot CLI marketplace `blowhorn` | yes |
 | `gemini-extension.json` | Gemini CLI extension | yes |
 | `glama.json` | Glama maintainers | yes |
-| `skills/blowhorn/SKILL.md` | Agent skill, found by the Claude, Cursor, Copilot and Gemini packages | no |
-| `llms-install.md` | Install steps for Cline | no |
+| `README.md` | This file | regions |
+| `skills/blowhorn/SKILL.md` | Agent skill, found by the Claude, Cursor, Copilot and Gemini packages | regions |
+| `llms-install.md` | Install steps for Cline | regions |
 | `assets/` | Official Blowhorn app icon, SVG and 512x512 PNG | no |
 | `schemas/*.schema.json` | Our schemas for listing.json, Cursor, Gemini, the Copilot marketplace and plugin mcp.json files | no |
 | `schemas/vendor/` | Upstream schemas, byte for byte, with `SOURCES.json` | no (`make schemas-refresh`) |
-| `scripts/` | generate, validate, check and schemas-refresh | no |
+| `scripts/` | generate, tools-docs (the hosted-tools regions), validate, check and schemas-refresh | no |
 | `tools/` | Dev tooling package (Ajv), apart from the published package | no |
-| `hosted/` | The public MCP edge, a transport proxy to Cloud's `/mcp`, its own package; see [hosted/README.md](hosted/README.md) | no |
+| `hosted/` | The public MCP edge, a transport proxy to Cloud's `/mcp`, its own package; see [hosted/README.md](hosted/README.md) | `hosted/README.md` has regions |
 
 The hosted/ folder holds the public MCP edge, a transport proxy for the hosted server's `/mcp`; see [hosted/README.md](hosted/README.md).
 
@@ -330,7 +362,7 @@ The hosted/ folder holds the public MCP edge, a transport proxy for the hosted s
 
 ```bash
 make install   # dev tooling into tools/node_modules and hosted/node_modules
-make generate  # rewrite the generated files
+make generate  # rewrite the generated files and the hosted-tools regions of the docs
 make check     # what CI runs: drift, schemas, copy rules, skill, docs facts, logo, tests, tarball, hosted/
 ```
 

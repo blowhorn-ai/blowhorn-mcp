@@ -6,12 +6,30 @@
  * something the contract (meshery/schemas docs/mcp-operation-contract.md) does
  * not: a tool in a floor must be an operation Cloud serves, a contract-only
  * operation (served: false) is never required or optional, and the floors rise
- * together on production and on staging.
+ * together on production and on staging. The shape comes first, from
+ * schemas/hosted-mcp-tools.schema.json; the rules below are what a schema
+ * cannot say.
  */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { Validator } from "@cfworker/json-schema";
 import { compareCloudVersion, parseCloudVersion } from "./check-cloud-version.js";
 
-/** Human-readable problems with `contract`, empty when it is consistent. */
+const HOSTED = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+/** The machine schema of schemas/hosted-mcp-tools.json. */
+export const TOOLS_CONTRACT_SCHEMA = JSON.parse(readFileSync(path.join(HOSTED, "schemas", "hosted-mcp-tools.schema.json"), "utf8"));
+
+/** Schema violations of `contract`, one line each, empty when the shape is valid. */
+function shapeProblems(contract) {
+  const result = new Validator(TOOLS_CONTRACT_SCHEMA, "2020-12", false).validate(contract);
+  return result.valid ? [] : result.errors.filter((e) => e.keyword !== "properties" && e.keyword !== "items" && e.keyword !== "$ref").map((e) => `${e.instanceLocation}: ${e.error}`);
+}
+
+/** Human-readable problems with `contract`, empty when it is consistent. A contract with the wrong shape reports only that. */
 export function toolsContractProblems(contract) {
+  const shape = shapeProblems(contract);
+  if (shape.length) return shape.map((p) => `does not match schemas/hosted-mcp-tools.schema.json: ${p}`);
   const problems = [];
   const ops = new Map();
   for (const op of contract.operations ?? []) {
@@ -19,8 +37,7 @@ export function toolsContractProblems(contract) {
     ops.set(op.name, op);
     if (typeof op.served !== "boolean") problems.push(`operation ${op.name} must say served: true or false`);
     if (op.access !== "read" && op.access !== "write") problems.push(`operation ${op.name} has access ${JSON.stringify(op.access)}, not read or write`);
-    if (op.access === "write" && !op.scope) problems.push(`write operation ${op.name} names no scope`);
-    if (op.access === "read" && op.scope) problems.push(`read operation ${op.name} must not name a scope`);
+    if (!op.scope?.endsWith(`:${op.access}`)) problems.push(`${op.access} operation ${op.name} names scope ${JSON.stringify(op.scope)}, not a :${op.access} scope`);
   }
   const sets = [["belowFloor", contract.belowFloor], ...(contract.floors ?? []).map((f) => [`floor ${f.name}`, f])];
   for (const [label, set] of sets) {
