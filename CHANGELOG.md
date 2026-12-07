@@ -12,8 +12,8 @@ launcher's, which every listing file follows.
   `/mcp`), so a client that re-authorizes from it targets the public
   resource, never Cloud's. `error`, `scope`, `error_description` and the
   body are kept byte for byte; a Bearer challenge on any other answer gets
-  the same rewrite, and a `403` without one is untouched. The challenge is now parsed as auth-params, so text inside a
-  quoted value is never mistaken for `resource_metadata`, and a malformed
+  the same rewrite, and a `403` without one is untouched. The challenge is
+  now parsed as auth-params, so text inside a quoted value is never mistaken for `resource_metadata`, and a malformed
   challenge is replaced rather than passed with a foreign URL.
 - Hosted smoke: `user-token-write-scope` also requires each write's `403`
   challenge to name `resource_metadata` for this origin's `/mcp` document,
