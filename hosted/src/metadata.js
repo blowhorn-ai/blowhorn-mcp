@@ -13,7 +13,8 @@
  * URL has its own RFC 9728 document: /.well-known/oauth-protected-resource
  * names the root resource (the bare origin, no path, no trailing slash), and
  * /.well-known/oauth-protected-resource/mcp names <origin>/mcp. A 401
- * challenge names the document for the path the client used. The Worker still
+ * challenge, and a 403 insufficient_scope step-up challenge, names the
+ * document for the path the client used. The Worker still
  * forwards every Bearer token to Cloud's /mcp unchanged; Cloud accepts both
  * resources as audiences (the Cloud contract in hosted/README.md).
  * authorization_servers always names Cloud's Blowhorn issuer.
@@ -67,23 +68,77 @@ export function protectedResourceMetadata(mcpPath, env = {}) {
 }
 
 /**
+ * One RFC 9110 auth-param at `lastIndex`: `name=value`, the value a
+ * quoted-string or, leniently, any unquoted run without whitespace, comma or
+ * quote. FIRST_PARAM follows the scheme; NEXT_PARAM needs the comma that
+ * separates params.
+ */
+const PARAM = String.raw`([!#$%&'*+.^_\`|~0-9A-Za-z-]+)[ \t]*=[ \t]*("(?:[^"\\]|\\.)*"|[^\s,"]+)`;
+const FIRST_PARAM = new RegExp(String.raw`[ \t]+` + PARAM, "y");
+const NEXT_PARAM = new RegExp(String.raw`[ \t]*(?:,[ \t]*)+` + PARAM, "y");
+const TRAILING_SEPARATORS = /[ \t]*(?:,[ \t]*)*$/y;
+
+/**
+ * The scheme and auth-params of a single Bearer challenge, each param kept as
+ * the exact bytes Cloud sent (`raw`), or null when the value is not exactly
+ * one well-formed Bearer challenge (another scheme, a token68, a second
+ * challenge, or anything unparseable).
+ */
+function bearerChallenge(value) {
+  const scheme = /^Bearer(?=[ \t]|$)/i.exec(value);
+  if (!scheme) return null;
+  const params = [];
+  let at = scheme[0].length;
+  while (at < value.length) {
+    const next = params.length ? NEXT_PARAM : FIRST_PARAM;
+    next.lastIndex = at;
+    const m = next.exec(value);
+    if (!m) {
+      TRAILING_SEPARATORS.lastIndex = at;
+      if (TRAILING_SEPARATORS.test(value)) break;
+      return null;
+    }
+    params.push({ name: m[1].toLowerCase(), raw: `${m[1]}=${m[2]}` });
+    at = next.lastIndex;
+  }
+  return { scheme: scheme[0], params };
+}
+
+/**
  * Rewrite a Cloud `WWW-Authenticate` value so `resource_metadata` names this
  * Worker's public RFC 9728 document for `mcpPath`, the MCP path the client
- * used (one of MCP_PATHS). Other Bearer params (error, scope, realm) are
- * kept. When the header is missing or not a Bearer challenge, returns a fresh
- * challenge that only names the metadata URL.
+ * used (one of MCP_PATHS). Every other Bearer param (error, scope,
+ * error_description, realm) is kept byte for byte, in Cloud's order; a
+ * repeated `resource_metadata` is dropped. When the header is missing, not a
+ * Bearer challenge or not parseable, returns a fresh challenge that only
+ * names the metadata URL, so Cloud's own host never reaches the client.
  */
 export function publicChallenge(wwwAuthenticate, mcpPath, env = {}) {
   const prmUrl = `${resolve(env).publicOrigin}${metadataPath(mcpPath)}`;
-  const value = String(wwwAuthenticate || "").trim();
-  if (!value || !/^Bearer\b/i.test(value)) {
-    return `Bearer resource_metadata="${prmUrl}"`;
+  const named = `resource_metadata="${prmUrl}"`;
+  const challenge = bearerChallenge(String(wwwAuthenticate || "").trim());
+  if (!challenge) return `Bearer ${named}`;
+  let replaced = false;
+  const params = [];
+  for (const p of challenge.params) {
+    if (p.name !== "resource_metadata") params.push(p.raw);
+    else if (!replaced) {
+      params.push(named);
+      replaced = true;
+    }
   }
-  if (/resource_metadata\s*=/i.test(value)) {
-    return value.replace(
-      /resource_metadata\s*=\s*(?:"[^"]*"|'[^']*'|[^\s,]+)/i,
-      `resource_metadata="${prmUrl}"`,
-    );
-  }
-  return `${value}, resource_metadata="${prmUrl}"`;
+  if (!replaced) params.push(named);
+  return `${challenge.scheme} ${params.join(", ")}`;
+}
+
+/**
+ * Whether the Worker rewrites the `WWW-Authenticate` of a Cloud answer with
+ * `status` on an MCP route: every 401, and a 403 that carries a Bearer
+ * challenge (RFC 6750 section 3.1 `insufficient_scope`, the step-up a client
+ * re-authorizes from). Every other answer, a 403 without a challenge or with
+ * another scheme included, keeps Cloud's headers as sent.
+ */
+export function rewritesChallenge(status, wwwAuthenticate) {
+  if (status === 401) return true;
+  return status === 403 && /^Bearer(?=[ \t,]|$)/i.test(String(wwwAuthenticate || "").trim());
 }

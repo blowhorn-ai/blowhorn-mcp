@@ -42,7 +42,8 @@ Notes for coding agents working in this repo.
   Cloudflare Worker with its own package. `/` and `/mcp` behave the same and
   both go to Cloud's `/mcp`; each is its own protected resource
   (`https://mcp.blowhorn.ai` and `https://mcp.blowhorn.ai/mcp`), with its own
-  RFC 9728 document and its own 401 `resource_metadata`. The Worker carries
+  RFC 9728 document and its own `resource_metadata` in the 401 and 403
+  `insufficient_scope` challenges. The Worker carries
   MCP requests to Cloud's `/mcp` and the answers back.
   An unauthenticated GET on `/` or `/mcp` (no usable Bearer token) is answered here
   and is not forwarded: a browser navigation (GET or HEAD, no Authorization header,

@@ -441,6 +441,63 @@ test("discovery documents and /healthz are unchanged for a browser Accept", asyn
   assert.strictEqual(JSON.parse(health.text).ok, true);
 });
 
+/** Cloud's step-up challenge shape (layer5io/meshery-cloud#6604): the needed scope first, then the held ones. */
+const STEP_UP_PARAMS = 'error="insufficient_scope", scope="content:read openid offline_access", error_description="The access token does not grant the scope this operation requires"';
+const STEP_UP_BODY = '{"error":"insufficient_scope","scope":"content:read openid offline_access"}';
+
+test("a Cloud 401 or 403 insufficient_scope names the metadata of the path the client used; every other param is kept byte for byte", async (t) => {
+  for (const status of [401, 403]) {
+    for (const cloudPrm of [`${CLOUD}/.well-known/oauth-protected-resource/mcp`, "https://unexpected.example.test/prm", PRM, ROOT_PRM]) {
+      mockFetch(t, () => new Response(STEP_UP_BODY, {
+        status,
+        headers: { "Content-Type": "application/json", "WWW-Authenticate": `Bearer ${STEP_UP_PARAMS}, resource_metadata="${cloudPrm}"` },
+      }));
+      for (const [url, prm] of [[ROOT, ROOT_PRM], [MCP, PRM]]) {
+        for (const method of ["tools/call", "tools/list"]) {
+          const at = `${status} ${cloudPrm} ${url} ${method}`;
+          const { res, text } = await call(rpc(method, method === "tools/call" ? { name: "getEvents", arguments: {} } : {}, auth, url));
+          assert.strictEqual(res.status, status, at);
+          assert.strictEqual(res.headers.get("WWW-Authenticate"), `Bearer ${STEP_UP_PARAMS}, resource_metadata="${prm}"`, at);
+          assert.strictEqual(text, STEP_UP_BODY, at);
+          for (const [name, value] of res.headers) assert.ok(!value.includes("cloud.blowhorn.ai") && !value.includes("unexpected.example.test"), `${at}: ${name}`);
+        }
+      }
+    }
+  }
+});
+
+test("a Cloud 403 insufficient_scope without resource_metadata gains this origin's, after Cloud's params", async (t) => {
+  mockFetch(t, () => new Response(STEP_UP_BODY, { status: 403, headers: { "WWW-Authenticate": `Bearer ${STEP_UP_PARAMS}` } }));
+  for (const [url, prm] of [[ROOT, ROOT_PRM], [MCP, PRM]]) {
+    const { res } = await call(rpc("tools/call", { name: "getEvents", arguments: {} }, auth, url));
+    assert.strictEqual(res.status, 403, url);
+    assert.strictEqual(res.headers.get("WWW-Authenticate"), `Bearer ${STEP_UP_PARAMS}, resource_metadata="${prm}"`, url);
+  }
+});
+
+test("a Cloud 403 without a Bearer challenge comes back as Cloud sent it: no challenge is added", async (t) => {
+  for (const headers of [{ "Content-Type": "application/json" }, { "Content-Type": "application/json", "WWW-Authenticate": 'Basic realm="cloud"' }]) {
+    mockFetch(t, () => new Response('{"error":"forbidden"}', { status: 403, headers }));
+    for (const url of [ROOT, MCP]) {
+      const at = `${url} ${JSON.stringify(headers)}`;
+      const { res, text } = await call(rpc("tools/call", { name: "getEvents", arguments: {} }, auth, url));
+      assert.strictEqual(res.status, 403, at);
+      assert.strictEqual(res.headers.get("WWW-Authenticate"), headers["WWW-Authenticate"] ?? null, at);
+      assert.strictEqual(text, '{"error":"forbidden"}', at);
+    }
+  }
+});
+
+test("a Bearer challenge on any status other than 401 or 403 is not rewritten", async (t) => {
+  const challenge = `Bearer error="invalid_request", resource_metadata="https://unexpected.example.test/prm"`;
+  for (const status of [400, 404, 409]) {
+    mockFetch(t, () => new Response("{}", { status, headers: { "WWW-Authenticate": challenge } }));
+    const { res } = await call(rpc("tools/list", {}, auth, MCP));
+    assert.strictEqual(res.status, status);
+    assert.strictEqual(res.headers.get("WWW-Authenticate"), challenge, String(status));
+  }
+});
+
 test("a Cloud 401 to a POST names the metadata of the path the client used", async (t) => {
   mockFetch(t, () => new Response("{}", { status: 401, headers: { "WWW-Authenticate": 'Bearer error="invalid_token", resource_metadata="https://cloud.layer5.io/x"' } }));
   for (const [url, prm] of [[ROOT, ROOT_PRM], [MCP, PRM]]) {

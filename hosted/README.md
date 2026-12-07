@@ -41,9 +41,9 @@ match the URL it connected to: `https://mcp.blowhorn.ai` (the bare origin, no
 path, no trailing slash) for the root, and `https://mcp.blowhorn.ai/mcp` for
 the alias. The Worker serves one RFC 9728 document for each locally
 (`src/metadata.js`), both with `authorization_servers` naming
-`https://cloud.blowhorn.ai`. It rewrites Cloud's `401` `WWW-Authenticate` so
-`resource_metadata` points at this origin's document for the path the client
-used, and forwards every Bearer token to Cloud's `/mcp` unchanged.
+`https://cloud.blowhorn.ai`. It rewrites the `WWW-Authenticate` of Cloud's
+`401` and of its `403` `insufficient_scope` step-up so `resource_metadata`
+points at this origin's document for the path the client used, and forwards every Bearer token to Cloud's `/mcp` unchanged.
 This Worker still serves no authorization server metadata, no registration, no
 authorize and no token endpoint.
 
@@ -173,6 +173,14 @@ event for each call. Those now belong to Cloud, so:
   `401`, with `resource_metadata` rewritten to this origin. An RFC 6750 client
   treats the extra `resource_metadata` parameter as part of an ordinary Bearer
   challenge.
+- A token without the scope a tool needs is Cloud's `403` with a Bearer
+  `insufficient_scope` step-up challenge. Its `resource_metadata` is rewritten
+  the same way, so a client that re-authorizes from it asks for the public
+  resource of the path it used, never Cloud's. Every other parameter
+  (`error`, `scope`, `error_description`, `realm`) and the body come back
+  byte for byte, in Cloud's order. A `403` without a Bearer challenge (a
+  tenancy refusal, for one) comes back exactly as Cloud sent it; no challenge
+  is added.
 - Cloud's organization-selection-required answer is a tool error, not a
   `401`. When a caller has several organizations and names none, Cloud
   answers `409` with the `OrganizationSelectionRequiredError` body published
@@ -327,8 +335,14 @@ Worker does not enforce any of it.
     needs must be in the authorization server metadata's `scopes_supported`
     and on Cloud's registration allowlist (the same list), or no client can
     register for it and that tool can never be called. The Worker never reads
-    a scope: it passes Cloud's `403` and its challenge through unchanged (it
-    rewrites `resource_metadata` on a `401` only).
+    a scope: it passes Cloud's `403` and its body through, and in a Bearer
+    challenge it rewrites only `resource_metadata` to this origin's document
+    for the path the client used (as on a `401`), keeping `error`, `scope`
+    and `error_description` byte for byte. A `resource_metadata` Cloud names
+    for any other host is replaced, and one Cloud omits is added; a challenge
+    that is not one well-formed Bearer challenge is replaced by
+    `Bearer resource_metadata="..."` alone, so Cloud's host never reaches the
+    client. This item therefore asks nothing of the URL Cloud's `403` names.
 
 Also: the deploy workflow's smoke test checks `/healthz`, `401` on an
 unauthenticated `/mcp`, and through `scripts/check-deployment.js` both
@@ -612,7 +626,7 @@ which resolves `cloudflare:workers` to the DurableObject stub in
 
 | File | What it holds |
 |------|---------------|
-| `test/worker.test.js` | Routes and methods (`/` answering exactly as `/mcp`, and every other path a `404`), the Origin policy, the preflight, both public metadata documents, each path's challenge, the `CLOUD_API_BASE` guard |
+| `test/worker.test.js` | Routes and methods (`/` answering exactly as `/mcp`, and every other path a `404`), the Origin policy, the preflight, both public metadata documents, each path's challenge (a Cloud `401` and a `403` `insufficient_scope` step-up rewritten to the path used; a `403` without a Bearer challenge untouched), the `CLOUD_API_BASE` guard |
 | `test/metadata.test.js`, `test/deployments.test.js` | Each metadata document's `resource` and each challenge's `resource_metadata` per path, production and staging; the known pairs, the protected resource schema, `deployment()` and `scripts/check-deployment.js` |
 | `test/openai-challenge.test.js` | The OpenAI apps challenge: the secret as `text/plain`, `404` when unset or blank, `HEAD` with no body, `405` on `POST`, no Cloud call |
 | `test/proxy.test.js` | Cloud's challenge and metadata relayed verbatim, header filtering both ways, body fidelity, redirects, streaming, size bounds, 502 and 504 |
@@ -662,7 +676,7 @@ with a real client, must pass before a change to this contract ships.
 | Var | Default | Meaning |
 |-----|---------|---------|
 | `CLOUD_API_BASE` | `https://cloud.blowhorn.ai` | Cloud base. With `PUBLIC_ORIGIN` it must be exactly one pair in `schemas/deployments.json` (see [Staging](#staging)), else the Worker refuses to serve (`/healthz` 500, no metadata, no Cloud call) |
-| `PUBLIC_ORIGIN` | `https://mcp.blowhorn.ai` | The public origin clients connect to. Names both metadata `resource` values (`<origin>` for `/`, `<origin>/mcp` for `/mcp`), the `resource_metadata` URL in the 401 challenge for each path, and `X-Forwarded-Mcp-Resource`. Never taken from the inbound Host |
+| `PUBLIC_ORIGIN` | `https://mcp.blowhorn.ai` | The public origin clients connect to. Names both metadata `resource` values (`<origin>` for `/`, `<origin>/mcp` for `/mcp`), the `resource_metadata` URL in the 401 and 403 challenges for each path, and `X-Forwarded-Mcp-Resource`. Never taken from the inbound Host |
 | `ALLOWED_ORIGINS` | empty | Comma-separated browser origins allowed to call `/` and `/mcp` |
 | `RATE_LIMITS` | (required) | JSON string: `address` and `caller` limits, enforced by the `RATE_LIMITER` Durable Object. See [Rate limits](#rate-limits) |
 
@@ -795,7 +809,7 @@ any failure:
 | `user-login`, `user-consent`, `user-authorize`, `user-token` | With the test account and no MCP token: an authorization code + PKCE (S256) grant for the client `dcr` registered, with no browser (see [Test account sign-in](#test-account-sign-in)). Sign-in sets a session cookie, consent is accepted, the code arrives on `http://127.0.0.1:8976/oauth/callback` with the `state` sent, and the `token_endpoint` answers `200` with a Bearer `access_token` (if it is a JWT, its `aud` includes `<base>/mcp`) |
 | `user-token-root`, `user-token-root-initialize`, `user-token-root-tools-list` | After the `/mcp` checks, a second test-account sign-in mints a token with `resource=<base>` (the root resource) the same way; `user-token-root` is that mint (a skip when a step needs a person, else a pass or a fail, including an `invalid_target`). With it, `initialize` and the same exact `tools/list` catalog check run against `/`. No tool is called with it |
 | `user-token-read-scopes` | With the test account, once its `/mcp` token is minted: the scopes asked for against the read scopes the checks need. Pass when every read scope was advertised, requested and granted. A granted scope (the token answer's `scope`) that lacks one the smoke requested fails, naming it; a token answer with no `scope` is a skip, since the grant cannot be checked. A read scope the authorization server's `scopes_supported` does not list (production before layer5io/meshery-cloud#6604, or a server with no `scopes_supported`) is not requested and is a named skip listing the scope and its tools: those tools are called without it, as before Cloud required a read scope |
-| `user-token-*` | The `mcp-token-*` checks with that access token. That token holds `openid offline_access` and the advertised read scopes of the read tools the smoke calls, and no write scope. A read refused with `403 insufficient_scope` fails, naming the tool and the scope, and says whether the smoke requested that scope or the authorization server does not advertise it (a Cloud that requires a scope no client can register for). `user-token-write-scope` calls every write tool the live version lists with test-marked arguments and requires a real HTTP `403 insufficient_scope` for each; when the challenge names scopes, the first (the one needed; the scopes the token holds follow it) must be the scope the contract gives that tool. A success, a `200` carrying an `isError` result, or a refusal for another scope is a fail. Below the first floor with a write tool it is a named skip. The smoke never sends a token with a write scope unless `SMOKE_HOSTED_WRITE_TOKEN` is supplied, fails `user-token-write-scope` (calling no write tool) if the authorization server grants any write scope the contract names to this token, and never signs in to Google or consents to Drive |
+| `user-token-*` | The `mcp-token-*` checks with that access token. That token holds `openid offline_access` and the advertised read scopes of the read tools the smoke calls, and no write scope. A read refused with `403 insufficient_scope` fails, naming the tool and the scope, and says whether the smoke requested that scope or the authorization server does not advertise it (a Cloud that requires a scope no client can register for). `user-token-write-scope` calls every write tool the live version lists with test-marked arguments and requires a real HTTP `403 insufficient_scope` for each; when the challenge names scopes, the first (the one needed; the scopes the token holds follow it) must be the scope the contract gives that tool, and the challenge must name `resource_metadata="<base>/.well-known/oauth-protected-resource/mcp"` (the Worker's rewrite, never Cloud's own). A success, a `200` carrying an `isError` result, or a refusal for another scope is a fail. Below the first floor with a write tool it is a named skip. The smoke never sends a token with a write scope unless `SMOKE_HOSTED_WRITE_TOKEN` is supplied, fails `user-token-write-scope` (calling no write tool) if the authorization server grants any write scope the contract names to this token, and never signs in to Google or consents to Drive |
 | `write-token-media-create-no-drive` | Only when `SMOKE_HOSTED_WRITE_TOKEN` is set (a token for the `/mcp` audience that holds the scopes of `createMediaAsset` and `completeMediaAsset`, declared by that name) and its account's `driveConnections` is empty: `createMediaAsset` naming no connection must answer HTTP `404` with `meshery_cloud-3880`, and a success fails. The default test token never runs this: `createMediaAsset` is refused with `403 insufficient_scope` by `user-token-write-scope` like the other writes |
 | `write-token-media-upload` | The optional full upload, run only when `SMOKE_HOSTED_WRITE_TOKEN` is set **and** `driveConnections` is a non-empty array: `createMediaAsset` for a one-pixel PNG, a `PUT` of those bytes to the returned Drive session with the returned headers and no `Authorization` header, then `completeMediaAsset` must answer `ready`. The session URL is a one-file grant and is redacted from the output. When `SMOKE_HOSTED_WRITE_TOKEN` is unset no `write-token-*` step runs (the default test account has no Drive connection and no write scope); with a write token and no Drive connection the step is a named skip (`no Drive-connected test account`). It never attempts Google sign-in or Drive consent. A completed asset stays until its retention ends (30 days by default) because there is no hosted delete tool |
 | `cloud-token-*` | The same through a legacy Cloud API token, labeled as that path |

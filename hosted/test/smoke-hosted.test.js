@@ -361,7 +361,7 @@ async function mockOrigin(t, options = {}) {
         // Cloud's step-up challenge (layer5io/meshery-cloud#6604): the needed scope first, then the scopes the token holds, sorted.
         const token = auth.slice("Bearer ".length);
         const held = (state.granted?.[token] ?? "").split(" ").filter(Boolean);
-        const stepUp = (needed) => json(403, { error: "insufficient_scope" }, { "WWW-Authenticate": `Bearer error="insufficient_scope", scope="${[needed, ...held.filter((s) => s !== needed).sort()].join(" ")}", resource_metadata="${prm}"` });
+        const stepUp = (needed) => json(403, { error: "insufficient_scope" }, { "WWW-Authenticate": `Bearer error="insufficient_scope", scope="${[needed, ...held.filter((s) => s !== needed).sort()].join(" ")}", resource_metadata="${options.stepUpMetadata ?? (root ? prmRoot : prm)}"` });
         if (body?.method === "tools/call" && WRITE_TOOLS.includes(body.params?.name) && !options.writeSucceeds && !(options.writeSucceedsFor ?? []).includes(body.params.name)) {
           // Cloud names the scope its catalog gives the tool; options.challengeScope makes it name another.
           return stepUp(options.challengeScope ?? TOOL_SCOPES[body.params.name]);
@@ -1202,6 +1202,17 @@ test("each write is checked against its own scope: a 403 naming another scope fa
   assert.strictEqual(code, 1, out);
   assert.strictEqual(status["user-token-write-scope"], "fail");
   for (const name of WRITE_TOOLS) assert.match(out, new RegExp(`tools/call ${name} was refused for scope "schedule:write", but the contract says it needs ${scopeOf(name)}`));
+});
+
+test("a write's 403 must name this origin's metadata for the path used: Cloud's own or another path's fails, naming the tool", async (t) => {
+  for (const stepUpMetadata of ["https://cloud.blowhorn.ai/.well-known/oauth-protected-resource/mcp", "https://mcp.blowhorn.ai/.well-known/oauth-protected-resource"]) {
+    const { code, status, out } = await smoke(await production(t, { version: MEDIA.production, tools: MEDIA_TOOLS, stepUpMetadata }), REFUSE_ACCOUNT);
+    assert.strictEqual(code, 1, out);
+    assert.strictEqual(status["user-token-write-scope"], "fail", out);
+    for (const name of WRITE_TOOLS) {
+      assert.match(out, new RegExp(`tools/call ${name} was refused, but its challenge lacks resource_metadata="https://mcp\\.blowhorn\\.ai/\\.well-known/oauth-protected-resource/mcp"`), stepUpMetadata);
+    }
+  }
 });
 
 test("scope messages group tools by the scope each needs, and an unknown tool has no scope to guess", () => {

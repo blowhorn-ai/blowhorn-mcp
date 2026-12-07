@@ -14,8 +14,9 @@
  * each is its own protected resource. Cloud owns token validation (it accepts
  * both resources as audiences) and the tools. The Worker serves one RFC 9728
  * document per path locally (src/metadata.js) pointing at Cloud's Blowhorn
- * issuer, and rewrites Cloud's 401 WWW-Authenticate so resource_metadata
- * names this origin's document for the path the client used. Nothing here
+ * issuer, and rewrites the WWW-Authenticate of Cloud's 401 and 403
+ * insufficient_scope challenges so resource_metadata names this origin's
+ * document for the path the client used. Nothing here
  * knows what a valid token is.
  *
  * What the Worker itself keeps, because it is the only browser-facing edge
@@ -29,7 +30,7 @@
  */
 import { bearerToken } from "./auth.js";
 import { isBrowserNavigation, landingResponse } from "./landing.js";
-import { protectedResourceMetadata, publicChallenge } from "./metadata.js";
+import { protectedResourceMetadata, publicChallenge, rewritesChallenge } from "./metadata.js";
 import { BodyTimeoutError, MAX_REQUEST_BYTES, REQUEST_HEADERS, ROUTES, UPSTREAM_MCP_PATH, VERSION, cloudBase, deployment, failureResponse, forward, forwardHeaders, readBounded, returnHeaders } from "./proxy.js";
 import { MAX_CLASSIFY_BYTES, messageId, orgRequiredBody, orgRequiredResult, parseJson, peek, worthReading } from "./orgrequired.js";
 import { RateLimiter, addressKey, callerKey, refusal, refuses, unavailable } from "./ratelimit.js";
@@ -99,7 +100,7 @@ function toolsCallOf(request, body) {
 /**
  * Carries the request to Cloud's /mcp and returns its answer, or the
  * failure's response. `route` is the MCP route the client used; its
- * `resource` picks the metadata a rewritten 401 challenge names.
+ * `resource` picks the metadata a rewritten 401 or 403 challenge names.
  */
 async function carry({ env, base, request, headers, body, cors, route }) {
   const result = await forward({ base, path: UPSTREAM_MCP_PATH, method: request.method, headers, body });
@@ -141,8 +142,9 @@ async function carry({ env, base, request, headers, body, cors, route }) {
       return new Response(orgRequiredResult(messageId(call), doc), { status: 200, headers: out });
     }
   }
-  // Point clients at this origin's RFC 9728 document for the path they used, not Cloud's tenant host string.
-  if (route.kind === "mcp" && upstream.status === 401) {
+  // Point clients at this origin's RFC 9728 document for the path they used, not Cloud's tenant host
+  // string: on a 401 and on a 403 insufficient_scope step-up, so re-authorization targets the public resource.
+  if (route.kind === "mcp" && rewritesChallenge(upstream.status, upstream.headers.get("WWW-Authenticate"))) {
     out.set("WWW-Authenticate", publicChallenge(upstream.headers.get("WWW-Authenticate"), route.resource, env));
   }
   for (const [k, v] of Object.entries(cors)) out.set(k, v);

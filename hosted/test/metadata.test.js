@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { Validator } from "@cfworker/json-schema";
-import { AUTHORIZATION_SERVER, PRM_PATH, PRM_ROOT, metadataPath, protectedResourceMetadata, publicChallenge } from "../src/metadata.js";
+import { AUTHORIZATION_SERVER, PRM_PATH, PRM_ROOT, metadataPath, protectedResourceMetadata, publicChallenge, rewritesChallenge } from "../src/metadata.js";
 import { MCP_PATHS, publicResource } from "../src/proxy.js";
 
 const HOSTED = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -88,6 +88,43 @@ test("publicChallenge names the metadata for the path the client used, productio
       assert.strictEqual(publicChallenge('Bearer realm="mcp"', mcpPath, env), `Bearer realm="mcp", resource_metadata="${prm}"`, at);
     }
   }
+});
+
+test("publicChallenge keeps every other Bearer param byte for byte and names only this origin's metadata", () => {
+  for (const [env, paths] of [[{}, PRODUCTION], [STAGING, STAGING_PATHS]]) {
+    for (const { mcpPath, prm } of paths) {
+      const at = `${JSON.stringify(env)} ${mcpPath}`;
+      const named = `resource_metadata="${prm}"`;
+      const stepUp = 'error="insufficient_scope", scope="content:read openid offline_access", error_description="needs \\"content:read\\", not resource_metadata=x"';
+      const cases = [
+        // Cloud's 403 step-up, its own metadata URL replaced in place.
+        [`Bearer ${stepUp}, resource_metadata="https://cloud.blowhorn.ai/.well-known/oauth-protected-resource/mcp"`, `Bearer ${stepUp}, ${named}`],
+        // resource_metadata first, then the rest in Cloud's order.
+        [`Bearer resource_metadata="https://staging-cloud.layer5.io/x", ${stepUp}`, `Bearer ${named}, ${stepUp}`],
+        // No resource_metadata: appended after Cloud's params.
+        [`Bearer ${stepUp}`, `Bearer ${stepUp}, ${named}`],
+        // Name matched without regard to case, an unquoted value, a repeat dropped, the scheme's case kept.
+        [`bearer error=insufficient_scope, Resource_Metadata=https://unexpected.example.test/prm, resource_metadata="https://x.test"`, `bearer error=insufficient_scope, ${named}`],
+        // Separators normalized, values untouched.
+        [`Bearer error="insufficient_scope",scope="a b" ,  resource_metadata="https://x.test",`, `Bearer error="insufficient_scope", scope="a b", ${named}`],
+        // Not exactly one well-formed Bearer challenge: a fresh challenge, so no foreign URL survives.
+        [`Bearer error="x" scope="y", resource_metadata="https://unexpected.example.test/prm"`, `Bearer ${named}`],
+        [`Bearer error="x", DPoP algs="ES256", resource_metadata="https://unexpected.example.test/prm"`, `Bearer ${named}`],
+        [`Bearer error="unterminated, resource_metadata="https://unexpected.example.test/prm`, `Bearer ${named}`],
+        [`Bearerx error="x"`, `Bearer ${named}`],
+      ];
+      for (const [input, want] of cases) assert.strictEqual(publicChallenge(input, mcpPath, env), want, `${at}: ${input}`);
+    }
+  }
+});
+
+test("rewritesChallenge: every 401, and a 403 only with a Bearer challenge", () => {
+  for (const header of [null, "", "Bearer", 'Basic realm="x"']) assert.strictEqual(rewritesChallenge(401, header), true, String(header));
+  for (const header of ["Bearer", 'Bearer error="insufficient_scope"', '  bearer error="insufficient_scope", scope="a"', "Bearer, x=y"]) {
+    assert.strictEqual(rewritesChallenge(403, header), true, header);
+  }
+  for (const header of [null, "", 'Basic realm="x"', "Bearerx", 'DPoP error="insufficient_scope"']) assert.strictEqual(rewritesChallenge(403, header), false, String(header));
+  for (const status of [200, 400, 404, 409, 429, 500]) assert.strictEqual(rewritesChallenge(status, 'Bearer error="x"'), false, String(status));
 });
 
 test("staging documents name the staging resources and issuer", () => {

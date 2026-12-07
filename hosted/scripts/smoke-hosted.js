@@ -1173,10 +1173,13 @@ function markedArguments(tool, organization) {
  * The token holds no write scope, so every write tool Cloud lists at this version must be refused
  * with RFC 6750 403 insufficient_scope. Anything else, a success above all, fails. Each tool's scope
  * is its own, from the contract; a challenge that names scopes must name that one first (the scopes
- * the token holds follow it), which holds the contract's scope to Cloud's catalog.
+ * the token holds follow it), which holds the contract's scope to Cloud's catalog. The challenge
+ * must name this origin's RFC 9728 document for `mcpPath` as resource_metadata (the Worker rewrites
+ * Cloud's), so a client that steps up from it re-authorizes for the public resource.
  */
-async function checkWriteScope(ctx, label, client, tools, seen, writeTools) {
+async function checkWriteScope(ctx, label, client, tools, seen, writeTools, mcpPath) {
   const { report, env } = ctx;
+  const wantMetadata = `resource_metadata="${ctx.base}${metadataPath(mcpPath)}"`;
   const name = `${label}-write-scope`;
   const problems = [];
   for (const toolName of writeTools) {
@@ -1196,6 +1199,7 @@ async function checkWriteScope(ctx, label, client, tools, seen, writeTools) {
       const needed = refused ? challengeScopes(answer.challenge)?.[0] : undefined;
       if (!refused) why = `failed: HTTP ${answer?.status ?? "(none)"} ${String(err?.message ?? err).slice(0, 160)}`;
       else if (needed && needed !== scopeOf(tool.name)) why = `was refused for scope "${needed}", but the contract says it needs ${scopeOf(tool.name)}`;
+      else if (!answer.challenge.includes(wantMetadata)) why = `was refused, but its challenge lacks ${wantMetadata}: ${answer.challenge || "(no WWW-Authenticate)"}`;
     }
     if (why) problems.push(`tools/call ${tool.name} ${why} (expected 403 insufficient_scope)`);
   }
@@ -1530,7 +1534,7 @@ export async function checkSignedIn(ctx, label, token, { withoutWriteScope = fal
     if (overGranted.length) {
       report.fail(`${label}-write-scope`, `the authorization server granted ${overGranted.join(", ")} to a token minted without ${overGranted.length === 1 ? "it" : "them"} (granted scope: ${scope}); no write tool was called`);
     } else if (withoutWriteScope) {
-      if (writeTools.length) await checkWriteScope(ctx, label, client, tools, answers, writeTools);
+      if (writeTools.length) await checkWriteScope(ctx, label, client, tools, answers, writeTools, mcpPath);
       else report.skip(`${label}-write-scope`, `Cloud ${ctx.cloud.kind} ${expected.version} is below the write-tool floor ${floorVersionRequiring(ctx.cloud.kind, WRITE_TOOLS[0])}; no write tools to refuse`);
     } else if (writeToken) {
       report.skip(`${label}-write-scope`, `this is the supplied ${MEDIA_WRITE_SCOPES} token, so a write tool is not refused; the media steps below use it`);

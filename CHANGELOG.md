@@ -5,6 +5,19 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Hosted gateway: Cloud's `403` `insufficient_scope` step-up challenge, which
+  every tool can now answer (layer5io/meshery-cloud#6604 gates reads by
+  scope), gets the same `resource_metadata` rewrite as a `401`: it names
+  this origin's RFC 9728 document for the path the client used (`/` or
+  `/mcp`), so a client that re-authorizes from it targets the public
+  resource, never Cloud's. `error`, `scope`, `error_description` and the
+  body are kept byte for byte; a `403` without a Bearer challenge is
+  untouched. The challenge is now parsed as auth-params, so text inside a
+  quoted value is never mistaken for `resource_metadata`, and a malformed
+  challenge is replaced rather than passed with a foreign URL.
+- Hosted smoke: `user-token-write-scope` also requires each write's `403`
+  challenge to name `resource_metadata` for this origin's `/mcp` document,
+  so the live run proves the rewrite end to end.
 - Hosted smoke: ready for Cloud gating reads by scope
   (layer5io/meshery-cloud#6604). The test account registers its client with,
   and asks for, `openid offline_access` plus the contract scope of each read
