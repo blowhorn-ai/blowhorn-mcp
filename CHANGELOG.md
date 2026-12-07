@@ -21,7 +21,6 @@ launcher's, which every listing file follows.
 - Hosted README: a Cloud contract item for scopes; the stale notes that the
   signed-in smoke had not run in production and that each run leaves an
   OAuth client are corrected (both run, and RFC 7592 cleanup deletes it).
-
 - Hosted tool contract: every operation in
   `hosted/schemas/hosted-mcp-tools.json` names its own scope, reads included
   (`content:read`, `connections:read`, `events:read`, `schedule:read`,

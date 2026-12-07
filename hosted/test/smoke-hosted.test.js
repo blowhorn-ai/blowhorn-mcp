@@ -302,7 +302,7 @@ async function mockOrigin(t, options = {}) {
         const access = resource === wrongMint || (options.mintForeign && resource === WRONG_AUDIENCE_RESOURCE) ? WRONG : resource === state.urls.rootResource ? ROOT_USER : USER;
         const granted = options.grantScope ?? askedScopes().join(" ");
         state.granted = { ...state.granted, [access]: granted };
-        return json(200, { access_token: access, token_type: "bearer", expires_in: 3600, scope: granted, refresh_token: REFRESH });
+        return json(200, { access_token: access, token_type: "bearer", expires_in: 3600, scope: options.omitGrantScope ? undefined : granted, refresh_token: REFRESH });
       }
       case `GET ${PRM_PATH}`:
         return json(200, { ...protectedResourceMetadata("/mcp"), resource: state.urls.resource, authorization_servers: [issuer], ...options.prm });
@@ -1276,6 +1276,11 @@ test("a read refused with 403 insufficient_scope for a scope the smoke requested
   assert.strictEqual(dropped.code, 1, dropped.out);
   assert.match(dropped.out, new RegExp(`FAIL user-token-read-scopes: requested "${READ_REQUEST}" but the token was granted "openid offline_access", which lacks content:read, connections:read, events:read`));
   assert.match(dropped.out, /FAIL user-token-tools-call: tools\/call getEvents was refused with 403 insufficient_scope for events:read, which the smoke requested/);
+
+  // A token answer that names no granted scope cannot be checked: a skip, never a pass, and the reads still decide.
+  const unnamed = await smoke(await production(t, { version: MEDIA.production, tools: MEDIA_TOOLS, consent: "api", scopesSupported: READ_SCOPES_CLOUD, omitGrantScope: true }), REFUSE_ACCOUNT);
+  assert.strictEqual(unnamed.code, 0, unnamed.out);
+  assert.match(unnamed.out, new RegExp(`SKIP user-token-read-scopes: requested "${READ_REQUEST}", but the token answer names no granted scope, so the grant cannot be held to the request`));
 });
 
 test("a Cloud that gates a read scope it does not advertise fails that read, naming the scope; a refusal for another scope than the contract's fails naming both", async (t) => {

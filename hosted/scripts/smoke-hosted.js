@@ -132,6 +132,9 @@ export function scopePlan(scopesSupported) {
   };
 }
 
+/** The run's scope plan (run() sets it from the issuer metadata), or the plan for a server that advertises nothing. Every step reads the same one, so the client registers with what the sign-in asks for. */
+const planOf = (ctx) => ctx.scopePlan ?? scopePlan(undefined);
+
 /** Whether a scope string (space separated) names `scope`. */
 const hasScope = (granted, scope) => typeof granted === "string" && granted.split(/\s+/).includes(scope);
 
@@ -521,7 +524,7 @@ export async function checkRegistration(ctx, endpoint) {
   }
   const clientName = `${CLIENT_NAME_PREFIX} ${now().toISOString()}`;
   // The client holds exactly what the test account will ask for: an authorize for a scope the client was not registered with is invalid_scope.
-  const scope = (ctx.scopePlan ?? scopePlan(undefined)).requested;
+  const scope = planOf(ctx).requested;
   const res = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -894,7 +897,7 @@ async function giveConsent(ctx, jar, flow, page) {
       ctx.report.fail("user-consent", `POST ${form.action.origin}${form.action.pathname} ${res.status} (expected a redirect back to the authorization server)`);
       return undefined;
     }
-    ctx.report.pass("user-consent", `consent form at ${where} accepted: POST ${res.status} for scope "${form.fields.getAll("grant_scope").join(" ") || flow.scopes.join(" ")}"`);
+    ctx.report.pass("user-consent", `consent form at ${where} accepted: POST ${res.status} ${form.offered.length ? `granting scope "${form.fields.getAll("grant_scope").join(" ")}"` : "(the form lists no scopes; the authorization server grants what the client requested)"}`);
     return new URL(location, form.action);
   }
 
@@ -1018,7 +1021,7 @@ export async function obtainUserToken(ctx, as, clientId, email, password, { reso
   const state = base64url(randomBytes(16));
   secrets.add(verifier);
   // The scopes the client was registered with (checkRegistration): the read scopes the checks need, as advertised.
-  const scopes = [...(ctx.scopePlan ?? scopePlan(as.scopes_supported)).requested];
+  const scopes = [...planOf(ctx).requested];
   const authorize = new URL(as.authorization_endpoint);
   for (const [k, v] of Object.entries({
     response_type: "code",
@@ -1568,12 +1571,13 @@ export async function checkSignedIn(ctx, label, token, { withoutWriteScope = fal
  * check fails (readFailure).
  */
 export function checkReadScopes(ctx, granted) {
-  const plan = ctx.scopePlan ?? scopePlan(undefined);
+  const plan = planOf(ctx);
   const name = "user-token-read-scopes";
   const requested = plan.requested.join(" ");
   const dropped = typeof granted === "string" ? plan.requested.filter((s) => !hasScope(granted, s)) : [];
   if (dropped.length) return ctx.report.fail(name, `requested "${requested}" but the token was granted "${granted}", which lacks ${dropped.join(", ")}`);
   const grantedNote = typeof granted === "string" ? `granted "${granted}"` : "the token answer names no granted scope";
+  if (typeof granted !== "string") return ctx.report.skip(name, `requested "${requested}", but ${grantedNote}, so the grant cannot be held to the request; a read refused for its scope still fails`);
   if (plan.unadvertised.length) {
     const left = plan.unadvertised.map((s) => `${s} (${plan.wanted.get(s).join(", ")})`).join(", ");
     const why = plan.advertised ? "not in the authorization server's scopes_supported" : "not requested: the authorization server metadata has no scopes_supported";
@@ -1737,7 +1741,7 @@ export async function run({ base: rawBase, env = process.env, fetch: fetchImpl =
   else {
     userToken = await step("user-token", () => obtainUserToken(ctx, as, registered.clientId, email, password));
     if (userToken) {
-      checkReadScopes(ctx, ctx.scopes?.get(userToken));
+      await step("user-token-read-scopes", () => checkReadScopes(ctx, ctx.scopes?.get(userToken)));
       await step("user-token-initialize", () => checkSignedIn(ctx, "user-token", userToken, { withoutWriteScope: true, scope: ctx.scopes?.get(userToken), requestedScopes: ctx.scopePlan.requested }));
       // The root URL is the public one: a token for the root resource must get the same catalog on "/".
       await step("user-token-root", () => checkRootSignedIn(ctx, as, registered.clientId, email, password));
