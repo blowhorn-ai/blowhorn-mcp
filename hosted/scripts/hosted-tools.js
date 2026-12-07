@@ -48,7 +48,7 @@ export const MEDIA_CREATE_TOOL = "createMediaAsset";
 /** The tool that finishes a media upload. */
 export const MEDIA_COMPLETE_TOOL = "completeMediaAsset";
 /** The scopes a token needs for the media create and upload steps, joined for messages ("content:write"). */
-export const MEDIA_WRITE_SCOPES = [...new Set([MEDIA_CREATE_TOOL, MEDIA_COMPLETE_TOOL].map(scopeOf))].join(" and ");
+export const MEDIA_WRITE_SCOPES = [...new Set([MEDIA_CREATE_TOOL, MEDIA_COMPLETE_TOOL].map((n) => TOOL_SCOPES[n] ?? `(${n} is not in the contract)`))].join(" and ");
 
 /**
  * { required, optional, floor, version } for `kind` ("production" or "staging") at the live

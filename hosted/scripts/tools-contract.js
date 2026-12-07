@@ -23,7 +23,10 @@ export const TOOLS_CONTRACT_SCHEMA = JSON.parse(readFileSync(path.join(HOSTED, "
 /** Schema violations of `contract`, one line each, empty when the shape is valid. */
 function shapeProblems(contract) {
   const result = new Validator(TOOLS_CONTRACT_SCHEMA, "2020-12", false).validate(contract);
-  return result.valid ? [] : result.errors.filter((e) => e.keyword !== "properties" && e.keyword !== "items" && e.keyword !== "$ref").map((e) => `${e.instanceLocation}: ${e.error}`);
+  if (result.valid) return [];
+  // The wrapper keywords only say a child failed; keep the leaves, or every error when there is no leaf, so an invalid file never reads as valid.
+  const leaves = result.errors.filter((e) => e.keyword !== "properties" && e.keyword !== "items" && e.keyword !== "$ref");
+  return (leaves.length ? leaves : result.errors).map((e) => `${e.instanceLocation}: ${e.error}`);
 }
 
 /** Human-readable problems with `contract`, empty when it is consistent. A contract with the wrong shape reports only that. */
@@ -35,8 +38,6 @@ export function toolsContractProblems(contract) {
   for (const op of contract.operations ?? []) {
     if (ops.has(op.name)) problems.push(`operation ${op.name} is listed twice`);
     ops.set(op.name, op);
-    if (typeof op.served !== "boolean") problems.push(`operation ${op.name} must say served: true or false`);
-    if (op.access !== "read" && op.access !== "write") problems.push(`operation ${op.name} has access ${JSON.stringify(op.access)}, not read or write`);
     if (!op.scope?.endsWith(`:${op.access}`)) problems.push(`${op.access} operation ${op.name} names scope ${JSON.stringify(op.scope)}, not a :${op.access} scope`);
   }
   const sets = [["belowFloor", contract.belowFloor], ...(contract.floors ?? []).map((f) => [`floor ${f.name}`, f])];

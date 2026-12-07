@@ -1396,7 +1396,7 @@ export async function checkSignedIn(ctx, label, token, { withoutWriteScope = fal
     const overGranted = withoutWriteScope ? WRITE_SCOPES.filter((s) => hasScope(scope, s)) : [];
     const writeTools = WRITE_TOOLS.filter((n) => expected.required.includes(n));
     if (overGranted.length) {
-      report.fail(`${label}-write-scope`, `the authorization server granted ${overGranted.join(", ")} to a token minted without it (granted scope: ${scope}); no write tool was called`);
+      report.fail(`${label}-write-scope`, `the authorization server granted ${overGranted.join(", ")} to a token minted without ${overGranted.length === 1 ? "it" : "them"} (granted scope: ${scope}); no write tool was called`);
     } else if (withoutWriteScope) {
       if (writeTools.length) await checkWriteScope(ctx, label, client, tools, answers, writeTools);
       else report.skip(`${label}-write-scope`, `Cloud ${ctx.cloud.kind} ${expected.version} is below the write-tool floor ${floorVersionRequiring(ctx.cloud.kind, WRITE_TOOLS[0])}; no write tools to refuse`);

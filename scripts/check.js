@@ -36,13 +36,15 @@ function fail(lines) {
 
 function drift() {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "blowhorn-mcp-generate-"));
+  let problem;
   try {
     const stale = [];
     let written;
     try {
       written = generate.write(tmp);
     } catch (err) {
-      fail(["Generated files cannot be written:", err.message]);
+      problem = ["Generated files cannot be written:", err.message];
+      return;
     }
     for (const file of written) {
       const want = fs.readFileSync(path.join(tmp, file), "utf8");
@@ -51,11 +53,14 @@ function drift() {
       else if (have !== want) stale.push(`  ${file}: ${file in toolsDocs.DOC_REGIONS ? `a generated hosted-tools region differs from what scripts/generate.js writes from ${toolsDocs.CONTRACT_FILE}` : "differs from what scripts/generate.js writes"}`);
     }
     if (stale.length) {
-      fail([`Generated files are out of date with listing/listing.json, package.json and ${toolsDocs.CONTRACT_FILE}:`, ...stale, "Run `make generate` and commit the result. Never hand-edit a generated file or a generated region."]);
+      problem = [`Generated files are out of date with listing/listing.json, package.json and ${toolsDocs.CONTRACT_FILE}:`, ...stale, "Run `make generate` and commit the result. Never hand-edit a generated file or a generated region."];
+      return;
     }
     process.stdout.write(`ok generated files match listing/listing.json, package.json and ${toolsDocs.CONTRACT_FILE}\n`);
   } finally {
+    // fail() exits the process, so it runs only after the scratch tree is gone.
     fs.rmSync(tmp, { recursive: true, force: true });
+    if (problem) fail(problem);
   }
 }
 

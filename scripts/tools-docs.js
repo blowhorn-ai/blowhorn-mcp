@@ -155,13 +155,14 @@ function handCopy(text) {
   return text.replace(REGION_RE, (m) => m.replace(/[^\n]/g, ""));
 }
 
-const NUMBER = `(?:\\d+|${WORDS.join("|")})`;
+/** A count word. "one" and "zero" are left out: "no one reads it" is prose, and copy never counts a single tool. */
+const NUMBER = `(?:\\d+|(?:twenty-)?(?:${WORDS.filter((w) => w !== "zero" && w !== "one").join("|")})|twenty-one)`;
 /** A tool count: "14 tools", "ten read", "four write tools", "two media upload tools", "the seven reads". */
 const COUNT_RES = [
-  new RegExp(`(?:^|[.:;]\\s+|\\|\\s*)${NUMBER}\\s+(?:read|write)\\b`, "i"),
-  new RegExp(`\\b${NUMBER}\\s+(?:(?:hosted|served|read|write|read-only|content|media|upload|more|other|MCP)\\s+){0,3}(?:tools|tool\\b(?!\\s+calls?\\b))`, "i"),
+  new RegExp(`(?:^|[.:;]\\s+|\\|\\s*)${NUMBER}\\s+(?:read|write)\\b(?!-|\\s+scopes?\\b)`, "i"),
+  new RegExp(`\\b${NUMBER}\\s+(?:(?:hosted|served|read|write|read-only|content|media|upload|more|other|MCP)\\s+){0,3}(?:tools\\b(?!\\/)|tool\\b(?!\\s+calls?\\b|\\/))`, "i"),
   new RegExp(`\\b${NUMBER}\\s+(?:read|write)(?:s|\\s+tools?)?\\b(?![-\\w])(?=\\s*[:,.;)]|\\s+(?:and|tools?|scope|need)\\b)`, "i"),
-  new RegExp(`\\b${NUMBER}\\s+(?:reads|writes)\\b`, "i"),
+  new RegExp(`\\b${NUMBER}\\s+(?:reads|writes)\\b(?!\\s+(?:per|a|an|each|every)\\b)`, "i"),
 ];
 /** A name shaped like a tool: an operationId verb then a capital. */
 const TOOL_SHAPED = /\b(?:get|list|insert|update|create|complete|delete|remove|publish|approve|deny|send|share|run|upload|download|cancel|retract|pause|resume|stop)[A-Z][A-Za-z0-9]*\b/g;

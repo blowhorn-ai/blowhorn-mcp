@@ -77,10 +77,10 @@ test("rendering refuses a doc whose regions are missing, repeated, unknown or un
 
 test("hand-written copy may not state a tool count, and only names tools and scopes the contract serves", () => {
   const problems = (text, file = "README.md") => handCopyProblems(file, text, CONTRACT).join("\n");
-  for (const line of ["The hosted server lists 14 tools.", "Ten read: `getEvents`.", "Four write, and need a scope.", "It exposes ten read tools.", "Two write tools save content.", "the seven reads and the two content writes", "The five media tools are these.", "| U6 | nine tools |", "Ten read your profiles."]) {
+  for (const line of ["The hosted server lists 14 tools.", "Ten read: `getEvents`.", "Four write, and need a scope.", "It exposes ten read tools.", "Two write tools save content.", "the seven reads and the two content writes", "The five media tools are these.", "| U6 | nine tools |", "Ten read your profiles.", "It lists twenty-one tools."]) {
     assert.match(problems(line), /states a tool count/, line);
   }
-  for (const line of ["60 tool calls per 60 s", "and one read `tools/call` succeeds", "Read with those tools.", "A token signed in with `openid offline_access` alone", "Images up to 20 MiB, at most 20 distinct `ready` assets", "Tools that write need a scope.", "`getConnections` and `insertContentItem` need `content:write`."]) {
+  for (const line of ["60 tool calls per 60 s", "and one read `tools/call` succeeds", "Read with those tools.", "A token signed in with `openid offline_access` alone", "Images up to 20 MiB, at most 20 distinct `ready` assets", "Tools that write need a scope.", "no one reads it", "60 reads per minute", "sends two tools/call requests", "One write-up covers it", "two write scopes", "`getConnections` and `insertContentItem` need `content:write`."]) {
     assert.strictEqual(problems(line), "", line);
   }
   assert.match(problems("Call `deleteContentItem` to remove it."), /README\.md:1: names deleteContentItem, which no Cloud version in hosted\/schemas\/hosted-mcp-tools\.json serves/);
