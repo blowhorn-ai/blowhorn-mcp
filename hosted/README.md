@@ -318,24 +318,33 @@ Worker does not enforce any of it.
 9. Direct requests to `cloud.blowhorn.ai/mcp` bypass the Worker's Origin
    allowlist and address limit. Closing that (a secret header checked at
    Cloud's edge, or mTLS) is a follow-up, not part of the OAuth argument.
+10. **Scopes.** Each tool needs the scope `schemas/hosted-mcp-tools.json`
+    gives it. Cloud answers a third-party OAuth token without that scope
+    with `403` and `WWW-Authenticate: Bearer error="insufficient_scope",
+    scope="<needed> <held...>"`: the needed scope first, then the scopes the
+    token already holds. The writes have been gated since U6; from
+    layer5io/meshery-cloud#6604 the reads are gated too. Every scope a tool
+    needs must be in the authorization server metadata's `scopes_supported`
+    and on Cloud's registration allowlist (the same list), or no client can
+    register for it and that tool can never be called. The Worker never reads
+    a scope: it passes Cloud's `403` and its challenge through unchanged (it
+    rewrites `resource_metadata` on a `401` only).
 
 Also: the deploy workflow's smoke test checks `/healthz`, `401` on an
 unauthenticated `/mcp`, and through `scripts/check-deployment.js` both
 metadata documents' `resource` and issuer and both paths' `401`
 `resource_metadata`. The fuller check, registration and, with a
-token, the signed-in path, is the opt-in `make hosted-smoke`
-([Post-release smoke](#post-release-smoke)); run it after every release.
-Moving any of it into the workflow is a workflow change, so a separate
-approval. Have a person sign in with a real MCP client against production
-too: the smoke's signed-in checks have not yet run in production, because the
-test account's email is not verified yet.
+token or the test account, the signed-in path, is `make hosted-smoke`
+([Post-release smoke](#post-release-smoke)). `publish.yml` runs it signed in
+on both origins at every release (`make hosted-smoke-login`), and
+`hosted-smoke.yml` runs the same daily.
 
 ## Tool floors
 
 `schemas/hosted-mcp-tools.json` is the tool contract: every operation
 meshery/schemas annotates with `x-mcp`, each with its access (read or write),
 the scope its annotation names (reads included; Cloud requires a write
-tool's scope today and does not yet require a read tool's), whether Cloud
+tool's scope, and from layer5io/meshery-cloud#6604 a read tool's too), whether Cloud
 serves it, and a one-line summary. Its shape is
 `schemas/hosted-mcp-tools.schema.json`; `scripts/tools-contract.js` holds
 what a schema cannot (a scope's suffix matches the access, a floor names only
@@ -354,7 +363,9 @@ A live Cloud version is held to the exact set of the highest floor it meets:
 <!-- END GENERATED hosted-tools:floors -->
 
 The smoke derives each write's scope from the contract, so a write tool with
-a new scope is checked against that scope, not a single one. The tool tables
+a new scope is checked against that scope, not a single one. It derives the
+scopes the test account asks for from the contract too: the scope of each
+read tool it calls (see [Post-release smoke](#post-release-smoke)). The tool tables
 and counts in `README.md`, `llms-install.md`, `skills/blowhorn/SKILL.md` and
 this table are generated from the contract by `make generate` (the root
 `scripts/tools-docs.js`), and `make check` fails when they drift or when the
@@ -612,7 +623,7 @@ which resolves `cloudflare:workers` to the DurableObject stub in
 | `test/require-node.test.js` | The deploy's Node check |
 | `test/connections-summary.test.js` | The `getConnections` page contract run against fixture pages: an unfiltered and a filtered summary sum to `totalCount`, the empty match (the blowhorn-mcp#70 shape, `totalCount` 0 with a positive summary) is rejected and zeros or no summary accepted, a partial page still sums to `totalCount`, status and type filters follow the same rule |
 | `test/landing.test.js` | What counts as a browser navigation, that the inlined logo is `assets/blowhorn-logo.svg`, and the page's escaping |
-| `test/smoke-hosted.test.js` | The logic of `scripts/smoke-hosted.js` against a local mock server: both metadata documents' schema and `resource`, the 401 challenge and the browser landing page on `/` and `/mcp`, the root sign-in and its catalog checks, registration `201`, skip and exit 0 without tokens, exit 1 on a failed check, the test account's PKCE sign-in (skip without it, skip at `/verification` or a page that needs a browser, the code exchanged and the SDK checks run), the exact tool list at each floor, the write-scope refusals, the media quota, the `getConnections` summary checks (a correct page passes, the blowhorn-mcp#70 shape is a named skip, an unfiltered mismatch fails), the no-Drive create and the optional upload, no secret in the output |
+| `test/smoke-hosted.test.js` | The logic of `scripts/smoke-hosted.js` against a local mock server: both metadata documents' schema and `resource`, the 401 challenge and the browser landing page on `/` and `/mcp`, the root sign-in and its catalog checks, registration `201`, skip and exit 0 without tokens, exit 1 on a failed check, the test account's PKCE sign-in (skip without it, skip at `/verification` or a page that needs a browser, the code exchanged and the SDK checks run), the exact tool list at each floor, the scopes registered, requested and consented to (read scopes advertised, not advertised, or absent; consent for another set refused), a read refused for a requested or unadvertised scope failing, the write-scope refusals, the media quota, the `getConnections` summary checks (a correct page passes, the blowhorn-mcp#70 shape is a named skip, an unfiltered mismatch fails), the no-Drive create and the optional upload, no secret in the output |
 | `scripts/smoke-hosted.js` | **Opt-in live smoke against the deployed origin**, not a fake-upstream contract test and not run by `make hosted-check` or CI. See [Post-release smoke](#post-release-smoke) |
 
 **`test/oauth-contract.test.js` is a fake-upstream contract test.** Its Cloud is
@@ -777,13 +788,14 @@ any failure:
 | `mcp-get-401`, `mcp-post-401` | `GET /mcp` and `POST /mcp` `initialize` with no token: `401` and a Bearer challenge with `resource_metadata="<base>/.well-known/oauth-protected-resource/mcp"` |
 | `mcp-get-401-root`, `mcp-post-401-root` | `GET /` and `POST /` `initialize` with no token: `401` and a Bearer challenge with `resource_metadata="<base>/.well-known/oauth-protected-resource"` |
 | `mcp-get-landing`, `mcp-get-landing-root` | `GET /mcp` and `GET /` with a browser `Accept` (`text/html`) and no `Authorization`: `200` HTML with the landing page headers, the logo, the deployment origin as the connector URL, the docs, site and GitHub links, and no script of the Worker's own (a Cloudflare Insights beacon the zone may append is ignored); the page is marked staging exactly when the origin is the staging origin |
-| `dcr`, `dcr-cleanup` | Registration of a public native client with a loopback redirect: `201`, a `client_id`, `token_endpoint_auth_method` `none` and no `client_secret`; then an RFC 7592 delete if the answer offers one |
-| `mcp-token-*` | With a token: the official SDK client's `initialize` negotiates `2025-11-25`, `tools/list` is exactly the set `schemas/hosted-mcp-tools.json` names for the live Cloud version (read from Cloud's `/api/system/version`, never assumed; no "at least" and no ignored extras), and one read `tools/call` succeeds. A live version gets the highest floor in [Tool floors](#tool-floors) it meets, and a tool a lower floor does not list is an extra there and fails. Staging reports `staging-latest` while it tracks its moving head; that is newer than every numbered build, so it must list the highest floor's set. A missing or extra tool fails, and so does a Cloud version that cannot be fetched or parsed. At a floor, `getPlatformSessions` and the write tools must take `organizationId` |
+| `dcr`, `dcr-cleanup` | Registration of a public native client with a loopback redirect and the `scope` the test account will ask for ([Test account sign-in](#test-account-sign-in)): `201`, a `client_id`, `token_endpoint_auth_method` `none`, no `client_secret`, and a registered `scope`, when the answer names one, that holds every scope asked for; then an RFC 7592 delete if the answer offers one |
+| `mcp-token-*` | With a token: the official SDK client's `initialize` negotiates `2025-11-25`, `tools/list` is exactly the set `schemas/hosted-mcp-tools.json` names for the live Cloud version (read from Cloud's `/api/system/version`, never assumed; no "at least" and no ignored extras), and one read `tools/call` succeeds. A read refused with `403 insufficient_scope` fails, naming the tool and its contract scope ("this token does not hold it" for a supplied token), and a refusal whose challenge names first a scope other than the contract's fails naming both. A live version gets the highest floor in [Tool floors](#tool-floors) it meets, and a tool a lower floor does not list is an extra there and fails. Staging reports `staging-latest` while it tracks its moving head; that is newer than every numbered build, so it must list the highest floor's set. A missing or extra tool fails, and so does a Cloud version that cannot be fetched or parsed. At a floor, `getPlatformSessions` and the write tools must take `organizationId` |
 | `*-media-quota` | At the media floor, `getMediaAssetQuota` answers `200` with `driveConnections` as an array (empty, never null, when the caller has no Drive connection). The count is printed, never the connections. An empty array is the no-Drive signal that the next two checks read |
 | `*-connections-summary`, `*-connections-summary-kind`, `*-connections-summary-status`, `*-connections-summary-type` | `getConnections` pages (blowhorn-mcp#70), each valid against `schemas/get-connections-page.schema.json` and `scripts/connections-summary.js`: `statusSummary`, when present, sums to `totalCount`, because it is counted over the same filtered set as `connections` and `totalCount`, not the current page and not the unfiltered connections. The first check calls with no filter and `pageSize` 50; the others add `kind` `["youtube"]` (the issue's reproduction), a `status` and a `type` the unfiltered list does not use (an unused enum value when the input lists its values, else a clearly absent one). A filter the tool's `inputSchema` does not list is a named skip and is never sent. An unfiltered summary that does not sum to `totalCount`, a page that breaks the schema, and an `isError` result fail. A **filtered** call that matched nothing, or whose summary equals the unfiltered one, yet reports a positive summary is the known Cloud defect (its summary still counts every kind): a named skip that cites blowhorn-mcp#70, never a failure, so it cannot block an unrelated release; the expected answer is zeros or an omitted summary. Cloud's `getConnectionsStatusSummary` has to take the same kind, status and type predicates as the list. Without `SMOKE_HOSTED_ORGANIZATION_ID` they skip. Only counts are printed, never a connection |
 | `user-login`, `user-consent`, `user-authorize`, `user-token` | With the test account and no MCP token: an authorization code + PKCE (S256) grant for the client `dcr` registered, with no browser (see [Test account sign-in](#test-account-sign-in)). Sign-in sets a session cookie, consent is accepted, the code arrives on `http://127.0.0.1:8976/oauth/callback` with the `state` sent, and the `token_endpoint` answers `200` with a Bearer `access_token` (if it is a JWT, its `aud` includes `<base>/mcp`) |
 | `user-token-root`, `user-token-root-initialize`, `user-token-root-tools-list` | After the `/mcp` checks, a second test-account sign-in mints a token with `resource=<base>` (the root resource) the same way; `user-token-root` is that mint (a skip when a step needs a person, else a pass or a fail, including an `invalid_target`). With it, `initialize` and the same exact `tools/list` catalog check run against `/`. No tool is called with it |
-| `user-token-*` | The `mcp-token-*` checks with that access token. That token has the scopes `openid offline_access` only, so `user-token-write-scope` calls every write tool the live version lists with test-marked arguments and requires a real HTTP `403 insufficient_scope` for each; when the challenge names a scope, it must be the scope the contract gives that tool. A success, a `200` carrying an `isError` result, or a refusal for another scope is a fail. Below the first floor with a write tool it is a named skip. The smoke never sends a token with a write scope unless `SMOKE_HOSTED_WRITE_TOKEN` is supplied, fails `user-token-write-scope` (calling no write tool) if the authorization server grants any write scope the contract names to this token, and never signs in to Google or consents to Drive |
+| `user-token-read-scopes` | With the test account, once its `/mcp` token is minted: the scopes asked for against the read scopes the checks need. Pass when every read scope was advertised, requested and granted. A granted scope (the token answer's `scope`) that lacks one the smoke requested fails, naming it. A read scope the authorization server's `scopes_supported` does not list (production before layer5io/meshery-cloud#6604, or a server with no `scopes_supported`) is not requested and is a named skip listing the scope and its tools: those tools are called without it, as before Cloud required a read scope |
+| `user-token-*` | The `mcp-token-*` checks with that access token. That token holds `openid offline_access` and the advertised read scopes of the read tools the smoke calls, and no write scope. A read refused with `403 insufficient_scope` fails, naming the tool and the scope, and says whether the smoke requested that scope or the authorization server does not advertise it (a Cloud that requires a scope no client can register for). `user-token-write-scope` calls every write tool the live version lists with test-marked arguments and requires a real HTTP `403 insufficient_scope` for each; when the challenge names scopes, the first (the one needed; the scopes the token holds follow it) must be the scope the contract gives that tool. A success, a `200` carrying an `isError` result, or a refusal for another scope is a fail. Below the first floor with a write tool it is a named skip. The smoke never sends a token with a write scope unless `SMOKE_HOSTED_WRITE_TOKEN` is supplied, fails `user-token-write-scope` (calling no write tool) if the authorization server grants any write scope the contract names to this token, and never signs in to Google or consents to Drive |
 | `write-token-media-create-no-drive` | Only when `SMOKE_HOSTED_WRITE_TOKEN` is set (a token for the `/mcp` audience that holds the scopes of `createMediaAsset` and `completeMediaAsset`, declared by that name) and its account's `driveConnections` is empty: `createMediaAsset` naming no connection must answer HTTP `404` with `meshery_cloud-3880`, and a success fails. The default test token never runs this: `createMediaAsset` is refused with `403 insufficient_scope` by `user-token-write-scope` like the other writes |
 | `write-token-media-upload` | The optional full upload, run only when `SMOKE_HOSTED_WRITE_TOKEN` is set **and** `driveConnections` is a non-empty array: `createMediaAsset` for a one-pixel PNG, a `PUT` of those bytes to the returned Drive session with the returned headers and no `Authorization` header, then `completeMediaAsset` must answer `ready`. The session URL is a one-file grant and is redacted from the output. When `SMOKE_HOSTED_WRITE_TOKEN` is unset no `write-token-*` step runs (the default test account has no Drive connection and no write scope); with a write token and no Drive connection the step is a named skip (`no Drive-connected test account`). It never attempts Google sign-in or Drive consent. A completed asset stays until its retention ends (30 days by default) because there is no hosted delete tool |
 | `cloud-token-*` | The same through a legacy Cloud API token, labeled as that path |
@@ -817,10 +829,19 @@ gets a user-bound token the way a native MCP client does, without a browser:
 1. It listens on the registered redirect `http://127.0.0.1:8976/oauth/callback`
    and opens the issuer metadata's `authorization_endpoint`
    (`https://cloud.blowhorn.ai/oauth2/auth` in production) with
-   `response_type=code`, PKCE S256, the `client_id` from `dcr`,
-   `scope=openid offline_access` and `resource=<base>/mcp`, so the audience
-   is bound at authorize and consent time. Client credentials are never
-   used: Cloud refuses them by design.
+   `response_type=code`, PKCE S256, the `client_id` from `dcr`, the `scope`
+   below and `resource=<base>/mcp`, so the audience is bound at authorize and
+   consent time. Client credentials are never used: Cloud refuses them by
+   design. The scope is `openid offline_access` plus the contract scope
+   (`schemas/hosted-mcp-tools.json`) of each read tool the checks call
+   (`getMediaAssetQuota`, `getConnections`, `getEvents`, `listContentItems`),
+   kept only where the issuer metadata's `scopes_supported` lists it, so
+   against Cloud with the read scopes it is
+   `openid offline_access content:read connections:read events:read`. `dcr`
+   registers the client with exactly that scope, because Cloud refuses an
+   authorize for a scope the client was not registered with. No write scope
+   is ever asked for, so `user-token-write-scope` still sees every write
+   refused. A read scope left out is the named skip `user-token-read-scopes`.
 2. At the login challenge it signs in through the same Cloud-brokered flow
    the product uses: `GET /api/auth/flow?type=login&login_challenge=...`,
    then `POST /api/auth/flow/submit` with `identifier`, `password`,
@@ -828,9 +849,21 @@ gets a user-bound token the way a native MCP client does, without a browser:
 3. At a consent challenge it follows an auto-accept redirect, or submits a
    plain HTML `POST` form that carries `consent_challenge` and an accept
    button. When the page is Cloud's JavaScript consent widget (no plain
-   form), it accepts through `POST /api/identity/oauth/consent-requests/accept`
+   form), it reads the request with
+   `GET /api/identity/oauth/consent-requests?consentChallenge=...`, then
+   accepts through `POST /api/identity/oauth/consent-requests/accept`
    with `{ consentChallenge }`, using the consent binding cookie `/consent`
-   set, and then navigates to the answer's `redirectTo`.
+   set, and then navigates to the answer's `redirectTo`. Either way it
+   consents to exactly the scopes it asked for: a form grants only the
+   `grant_scope` boxes for those scopes, and a form whose boxes, or a
+   request whose `requestedScopes`, list another set (more or fewer) fails
+   `user-consent` without consenting. The accept grants exactly
+   `requestedScopes`, and a read that does not list them is a note, not a
+   failure; the granted scope is held to the request by
+   `user-token-read-scopes`. Consent is never remembered, so every sign-in
+   meets the consent page again, and a page listing more scopes than an
+   earlier run (a read scope Cloud has just started to advertise) is
+   accepted as long as it lists exactly this run's.
 4. It catches the code on the loopback, exchanges it at the `token_endpoint`
    (`grant_type=authorization_code`, `code_verifier`, `client_id`,
    `redirect_uri`, `resource=<base>/mcp`), and runs `user-token-*` with the
@@ -880,15 +913,14 @@ the smoke mints one the same way as the signed-in path, with
 `resource=https://cloud.blowhorn.ai/mcp`, and presents it to `/mcp`, which
 must answer `401`.
 
-**Each run may leave one OAuth client in Cloud.** Cloud's registration
-answer has no `registration_client_uri` or `registration_access_token`, so
-the RFC 7592 delete is not available and `dcr-cleanup` says so (the script
-deletes the client if those fields ever appear). Every client it registers is
+**Each run deletes its OAuth client.** Cloud's registration answer carries
+`registration_client_uri` and `registration_access_token`, so `dcr-cleanup`
+deletes the client with RFC 7592 `DELETE` (it passes on `204`). Against an
+authorization server without them, `dcr-cleanup` is a skip and the client is
+left there. Every client it registers is
 named `blowhorn-mcp-hosted-smoke <UTC time>`, so they can be found and removed
 in Cloud.
 
-The signed-in checks have not run against production yet. The test account
-exists, but its email is not verified, so `user-login` stops at
-`/verification`; whether Cloud's consent page can be completed without a
-browser is also unproven. Until a signed-in run passes, the smoke proves
-discovery, the challenge and registration only.
+The signed-in checks run against both origins: the test account is
+verified, and Cloud's consent page is completed through the consent-request
+API. `publish.yml` and the daily `hosted-smoke.yml` run them.

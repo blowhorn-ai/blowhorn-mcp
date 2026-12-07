@@ -5,6 +5,23 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Hosted smoke: ready for Cloud gating reads by scope
+  (layer5io/meshery-cloud#6604). The test account registers its client with,
+  and asks for, `openid offline_access` plus the contract scope of each read
+  tool it calls, kept only where the authorization server's
+  `scopes_supported` lists it, and never a write scope. Consent is given for
+  exactly those scopes: a consent form or consent request listing another
+  set fails without consenting. A new `user-token-read-scopes` check passes
+  when every read scope was advertised, requested and granted, fails when
+  the grant drops one, and is a named skip naming each scope Cloud does not
+  advertise yet (production today), whose tools are called as before. A read
+  refused with `403 insufficient_scope` fails, naming the tool and the scope,
+  and whether the smoke had requested it. The write-scope check reads the
+  needed scope as the first one Cloud's step-up challenge names.
+- Hosted README: a Cloud contract item for scopes; the stale notes that the
+  signed-in smoke had not run in production and that each run leaves an
+  OAuth client are corrected (both run, and RFC 7592 cleanup deletes it).
+
 - Hosted tool contract: every operation in
   `hosted/schemas/hosted-mcp-tools.json` names its own scope, reads included
   (`content:read`, `connections:read`, `events:read`, `schedule:read`,

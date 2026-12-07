@@ -24,7 +24,11 @@
  * client, catching the code on the loopback redirect, once for the /mcp
  * resource (the full signed-in checks on /mcp) and once for the root
  * resource (initialize and the exact tools/list on "/", the -root checks).
- * A check whose input is missing, or that
+ * The client registers with, and the test account asks for, openid
+ * offline_access plus the contract scope of each read tool the checks call,
+ * as far as the authorization server's scopes_supported lists it
+ * (scopePlan); consent is given for exactly those, and never for a write
+ * scope, so the write tools are still refused. A check whose input is missing, or that
  * needs a person (email verification, a Cloudflare challenge, a consent
  * page with no plain form), is skipped with the reason; any failure exits 1.
  *
@@ -98,6 +102,69 @@ const SUMMARY_BUG = "Cloud still counts every kind in statusSummary (blowhorn-mc
 /** Tried in order for the one read tools/call. */
 const READ_CALLS = ["getEvents", "listContentItems"];
 const ACCEPT = "application/json, text/event-stream";
+
+/** Always requested by the test account, as before Cloud gated reads: openid for the sign-in, offline_access for a refresh token. */
+export const BASE_SCOPES = Object.freeze(["openid", "offline_access"]);
+/**
+ * The read tools the signed-in checks may call. The test account asks for their scopes, from the
+ * contract. The write tools are called only to be refused, so their scopes are never asked for.
+ */
+export const READ_TOOLS_CALLED = Object.freeze([MEDIA_QUOTA_TOOL, CONNECTIONS_TOOL, ...READ_CALLS]);
+
+/**
+ * What the test account registers with and asks for at authorize, given the authorization server's
+ * `scopes_supported` (RFC 8414). Each read scope the called tools need (`wanted`, scope to tools, in
+ * first-seen order) is requested only when it is advertised: a scope off the registration allowlist
+ * refuses the registration, and a Cloud that does not advertise a read scope does not gate that read
+ * either. `unadvertised` lists the read scopes left out; with no `scopes_supported` at all every read
+ * scope is left out. `requested` is BASE_SCOPES plus the advertised read scopes.
+ */
+export function scopePlan(scopesSupported) {
+  const wanted = new Map();
+  for (const tool of READ_TOOLS_CALLED) wanted.set(scopeOf(tool), [...(wanted.get(scopeOf(tool)) ?? []), tool]);
+  const advertised = Array.isArray(scopesSupported) ? new Set(scopesSupported) : undefined;
+  const reads = [...wanted.keys()];
+  return {
+    wanted,
+    advertised: Boolean(advertised),
+    requested: Object.freeze([...BASE_SCOPES, ...reads.filter((s) => advertised?.has(s))]),
+    unadvertised: Object.freeze(reads.filter((s) => !advertised?.has(s))),
+  };
+}
+
+/** Whether a scope string (space separated) names `scope`. */
+const hasScope = (granted, scope) => typeof granted === "string" && granted.split(/\s+/).includes(scope);
+
+/**
+ * The scope="..." parameter of a WWW-Authenticate challenge, split on spaces, or null when it has none.
+ * Cloud names the scope the call needs first, then the scopes the token already holds (the MCP
+ * step-up challenge); an older Cloud named the needed scope alone. Either way the first is the one needed.
+ */
+const challengeScopes = (challenge) => {
+  const m = /\bscope="([^"]*)"/i.exec(challenge ?? "");
+  return m ? m[1].split(/\s+/).filter(Boolean) : null;
+};
+
+/** Whether a recorded tools/call answer (and the error the SDK threw for it) is an RFC 6750 403 insufficient_scope. */
+const insufficientScope = (answer, err) => answer?.status === 403 && (/insufficient_scope/i.test(answer.challenge) || /insufficient_scope/i.test(String(err?.message)));
+
+/**
+ * Why a read tools/call threw, naming the tool and its contract scope when Cloud refused it for scope.
+ * `requested` is the scope list the token was asked for (the test account), or undefined for a
+ * supplied token. Every refusal for scope fails: for a scope the smoke requested (Cloud or consent
+ * dropped it), for a scope the authorization server does not advertise (no client can register for
+ * it), and for a scope other than the contract's (the contract and Cloud's catalog disagree).
+ */
+export function readFailure(tool, err, answer, requested) {
+  if (!insufficientScope(answer, err)) return `tools/call ${tool} failed: ${err?.message ?? err}`;
+  const scope = scopeOf(tool);
+  const needed = challengeScopes(answer.challenge)?.[0];
+  const refused = `tools/call ${tool} was refused with 403 insufficient_scope`;
+  if (needed && needed !== scope) return `${refused} for scope "${needed}", but the contract says it needs ${scope}`;
+  if (!requested) return `${refused} for ${scope}: this token does not hold it`;
+  if (requested.includes(scope)) return `${refused} for ${scope}, which the smoke requested at registration and authorization`;
+  return `${refused} for ${scope}, which the authorization server does not advertise in scopes_supported, so no client can register for it`;
+}
 
 /** Environment names, first set wins. */
 export const ENV_NAMES = Object.freeze({
@@ -453,6 +520,8 @@ export async function checkRegistration(ctx, endpoint) {
     return;
   }
   const clientName = `${CLIENT_NAME_PREFIX} ${now().toISOString()}`;
+  // The client holds exactly what the test account will ask for: an authorize for a scope the client was not registered with is invalid_scope.
+  const scope = (ctx.scopePlan ?? scopePlan(undefined)).requested;
   const res = await fetch(endpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -463,6 +532,7 @@ export async function checkRegistration(ctx, endpoint) {
       response_types: ["code"],
       token_endpoint_auth_method: "none",
       application_type: "native",
+      scope: scope.join(" "),
     }),
   });
   const doc = await readJson(res);
@@ -476,8 +546,11 @@ export async function checkRegistration(ctx, endpoint) {
     if (!doc.client_id) problems.push("no client_id");
     if (doc.token_endpoint_auth_method !== "none") problems.push(`token_endpoint_auth_method is ${doc.token_endpoint_auth_method}, not none`);
     if (doc.client_secret) problems.push("a client_secret was returned for a public client (redacted)");
+    // RFC 7591 section 3.2.1: the answer carries the registered metadata. A registered scope that drops one asked for would make that authorize fail.
+    const dropped = typeof doc.scope === "string" ? scope.filter((s) => !hasScope(doc.scope, s)) : [];
+    if (dropped.length) problems.push(`the registered scope "${doc.scope}" lacks ${dropped.join(", ")}`);
   }
-  const detail = `POST ${endpoint} ${res.status}${doc?.client_id ? ` client_id=${doc.client_id} token_endpoint_auth_method=${doc.token_endpoint_auth_method}` : ""} client_name="${clientName}"`;
+  const detail = `POST ${endpoint} ${res.status}${doc?.client_id ? ` client_id=${doc.client_id} token_endpoint_auth_method=${doc.token_endpoint_auth_method}` : ""} client_name="${clientName}" scope="${scope.join(" ")}"`;
   if (problems.length) report.fail("dcr", `${detail} (${problems.join("; ")})`);
   else report.pass("dcr", detail);
   if (!doc?.client_id) return undefined;
@@ -611,13 +684,17 @@ function parseAttrs(tag) {
 /**
  * The fields of a plain HTML consent form (POST, carries consent_challenge,
  * has an accept button), or undefined when the page has none: a JavaScript
- * widget cannot be completed here.
+ * widget cannot be completed here. Each `grant_scope` checkbox is a scope the
+ * page offers (`offered`); only those in `scopes` (the scopes the smoke
+ * requested) are granted, checked or not, so consent is given for exactly
+ * the requested scopes and never for one the page adds.
  */
-export function consentForm(html, pageUrl) {
+export function consentForm(html, pageUrl, scopes = []) {
   for (const m of html.matchAll(/<form\b([^>]*)>([\s\S]*?)<\/form>/gi)) {
     const form = parseAttrs(m[1]);
     if ((form.method ?? "get").toLowerCase() !== "post") continue;
     const fields = new URLSearchParams();
+    const offered = [];
     let accept;
     const controls = [...m[2].matchAll(/<input\b([^>]*)>/gi)].map(([, rest]) => [parseAttrs(rest), "text", ""]);
     for (const [, rest, text] of m[2].matchAll(/<button\b([^>]*)>([\s\S]*?)<\/button>/gi)) controls.push([parseAttrs(rest), "submit", text]);
@@ -626,13 +703,27 @@ export function consentForm(html, pageUrl) {
       if (!a.name) continue;
       if (type === "submit") {
         if (!accept && /accept|allow|approve|authori[sz]e|consent|yes/i.test(`${a.value ?? ""} ${text ?? ""}`)) accept = [a.name, a.value ?? ""];
-      } else if (type === "hidden" || type === "text" || (type === "checkbox" && ("checked" in a || a.name === "grant_scope"))) fields.append(a.name, a.value ?? "");
+      } else if (a.name === "grant_scope") {
+        offered.push(a.value ?? "");
+        if (scopes.includes(a.value)) fields.append(a.name, a.value);
+      } else if (type === "hidden" || type === "text" || (type === "checkbox" && "checked" in a)) fields.append(a.name, a.value ?? "");
     }
     if (!fields.has("consent_challenge") || !accept) continue;
     fields.append(...accept);
-    return { action: new URL(form.action || pageUrl.href, pageUrl), fields };
+    return { action: new URL(form.action || pageUrl.href, pageUrl), fields, offered };
   }
   return undefined;
+}
+
+/**
+ * How the scopes a consent page or Cloud's consent request lists differ from the ones the smoke
+ * requested, as one clause, or undefined when they are the same set.
+ */
+function scopeMismatch(listed, requested) {
+  const extra = listed.filter((s) => !requested.includes(s));
+  const missing = requested.filter((s) => !listed.includes(s));
+  const parts = [extra.length && `adds ${extra.join(", ")}, which the smoke did not request`, missing.length && `lacks ${missing.join(", ")}, which the smoke requested`].filter(Boolean);
+  return parts.length ? parts.join(" and ") : undefined;
 }
 
 /**
@@ -735,21 +826,61 @@ async function signIn(ctx, jar, flow, loginUrl) {
   return next;
 }
 
-/** Cloud's consent-request accept path (meshery/schemas oauth_consent_request). */
+/** Cloud's consent-request read and accept paths (meshery/schemas oauth_consent_request). */
+const CONSENT_REQUEST_PATH = "/api/identity/oauth/consent-requests";
 const CONSENT_ACCEPT_PATH = "/api/identity/oauth/consent-requests/accept";
+
+/**
+ * Reads the pending consent request (getOauthConsentRequest) and holds its
+ * requestedScopes to the scopes the smoke requested. Accept grants exactly
+ * requestedScopes, so this is what makes the accept grant exactly what the
+ * smoke asked for. A read that does not answer 200 with requestedScopes is not a failure here:
+ * the accept still grants only what the client requested, and the token's
+ * granted scope is checked after the exchange (user-token-read-scopes).
+ * Returns { scopes } (the request's scopes, or undefined when the read did
+ * not list them) to go on to the accept, or undefined after reporting a
+ * mismatch.
+ */
+async function readConsentRequest(ctx, jar, flow, challenge, where) {
+  const url = new URL(CONSENT_REQUEST_PATH, flow.origin);
+  url.searchParams.set("consentChallenge", challenge);
+  const res = await jar.fetch(url, { headers: { Accept: "application/json" } });
+  const doc = await readJson(res);
+  if (res.status !== 200 || !Array.isArray(doc?.requestedScopes)) {
+    ctx.report.note(`GET ${url.origin}${url.pathname} ${res.status} did not list the requested scopes; the accept grants what the client requested`);
+    return {};
+  }
+  const listed = doc.requestedScopes.filter((s) => typeof s === "string");
+  const mismatch = scopeMismatch(listed, flow.scopes);
+  if (mismatch) {
+    ctx.report.fail("user-consent", `the consent request at ${where} lists "${listed.join(" ")}", which ${mismatch}; consent was not given`);
+    return undefined;
+  }
+  return { scopes: listed };
+}
 
 /**
  * Accepts consent through a plain HTML form when the page has one, otherwise
  * through Cloud's consent-request API (the hosted page is a JavaScript widget
- * and the binding cookie /consent set is the only credential). Returns the
- * URL to continue at, or undefined after reporting why not.
+ * and the binding cookie /consent set is the only credential). Either way it
+ * consents to exactly the scopes the smoke requested (`flow.scopes`): a form
+ * whose scope checkboxes list another set, or a consent request whose
+ * requestedScopes do, fails and is not accepted. A consent page that lists
+ * more scopes than an earlier run's (a new read scope) is accepted as long as
+ * it lists exactly this run's. Returns the URL to continue at, or undefined
+ * after reporting why not.
  */
 async function giveConsent(ctx, jar, flow, page) {
   const where = `${page.url.origin}${page.url.pathname}`;
-  const form = consentForm(page.body, page.url);
+  const form = consentForm(page.body, page.url, flow.scopes);
   if (form) {
     if (form.action.origin !== flow.origin) {
       ctx.report.skip("user-consent", `the consent form at ${where} posts to ${form.action.origin}, not ${flow.origin}, and is not submitted; ${personStep(flow)}`);
+      return undefined;
+    }
+    const mismatch = form.offered.length ? scopeMismatch(form.offered, flow.scopes) : undefined;
+    if (mismatch) {
+      ctx.report.fail("user-consent", `the consent form at ${where} offers "${form.offered.join(" ")}", which ${mismatch}; consent was not given`);
       return undefined;
     }
     const res = await jar.fetch(form.action, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "text/html,application/json" }, body: form.fields.toString() });
@@ -763,7 +894,7 @@ async function giveConsent(ctx, jar, flow, page) {
       ctx.report.fail("user-consent", `POST ${form.action.origin}${form.action.pathname} ${res.status} (expected a redirect back to the authorization server)`);
       return undefined;
     }
-    ctx.report.pass("user-consent", `consent form at ${where} accepted: POST ${res.status}`);
+    ctx.report.pass("user-consent", `consent form at ${where} accepted: POST ${res.status} for scope "${form.fields.getAll("grant_scope").join(" ") || flow.scopes.join(" ")}"`);
     return new URL(location, form.action);
   }
 
@@ -773,6 +904,8 @@ async function giveConsent(ctx, jar, flow, page) {
     ctx.report.skip("user-consent", `GET ${where} ${page.res.status} is a consent page with no plain HTML form and no consent_challenge; ${personStep(flow)}`);
     return undefined;
   }
+  const request = await readConsentRequest(ctx, jar, flow, challenge, where);
+  if (!request) return undefined;
   const accept = new URL(CONSENT_ACCEPT_PATH, flow.origin);
   const res = await jar.fetch(accept, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify({ consentChallenge: challenge }) });
   const text = await res.text();
@@ -799,7 +932,7 @@ async function giveConsent(ctx, jar, flow, page) {
     ctx.report.skip("user-consent", `${detail} redirectTo is at ${next.origin}, off ${flow.origin}, and is not followed; ${personStep(flow)}`);
     return undefined;
   }
-  ctx.report.pass("user-consent", `consent-request API at ${where} accepted: ${detail}`);
+  ctx.report.pass("user-consent", `consent-request API at ${where} accepted: ${detail}${request.scopes ? ` for requestedScopes "${request.scopes.join(" ")}"` : ""}`);
   return next;
 }
 
@@ -884,19 +1017,21 @@ export async function obtainUserToken(ctx, as, clientId, email, password, { reso
   const verifier = base64url(randomBytes(32));
   const state = base64url(randomBytes(16));
   secrets.add(verifier);
+  // The scopes the client was registered with (checkRegistration): the read scopes the checks need, as advertised.
+  const scopes = [...(ctx.scopePlan ?? scopePlan(as.scopes_supported)).requested];
   const authorize = new URL(as.authorization_endpoint);
   for (const [k, v] of Object.entries({
     response_type: "code",
     client_id: clientId,
     redirect_uri: REDIRECT_URI,
-    scope: "openid offline_access",
+    scope: scopes.join(" "),
     resource,
     state,
     code_challenge: base64url(createHash("sha256").update(verifier).digest()),
     code_challenge_method: "S256",
   }))
     authorize.searchParams.set(k, v);
-  const flow = { authorize, origin, email, password };
+  const flow = { authorize, origin, email, password, scopes };
 
   let loopback;
   try {
@@ -906,7 +1041,7 @@ export async function obtainUserToken(ctx, as, clientId, email, password, { reso
     return undefined;
   }
   try {
-    report.note(`test account sign-in for ${email.value} (${email.name}): authorization code + PKCE S256, resource ${resource}, client_id ${clientId}`);
+    report.note(`test account sign-in for ${email.value} (${email.name}): authorization code + PKCE S256, resource ${resource}, scope "${scopes.join(" ")}", client_id ${clientId}`);
     const jar = new CookieJar(ctx);
     let hop = await browse(ctx, jar, flow, authorize);
     let signedIn = false;
@@ -1031,20 +1166,11 @@ function markedArguments(tool, organization) {
   return out;
 }
 
-/** Whether a granted scope string (space separated) names `scope`. */
-const hasScope = (granted, scope) => typeof granted === "string" && granted.split(/\s+/).includes(scope);
-
-/** The scope="..." parameter of a WWW-Authenticate challenge, split on spaces, or null when it has none. */
-const challengeScopes = (challenge) => {
-  const m = /\bscope="([^"]*)"/i.exec(challenge ?? "");
-  return m ? m[1].split(/\s+/).filter(Boolean) : null;
-};
-
 /**
  * The token holds no write scope, so every write tool Cloud lists at this version must be refused
  * with RFC 6750 403 insufficient_scope. Anything else, a success above all, fails. Each tool's scope
- * is its own, from the contract; a challenge that names a scope must name that one, which holds the
- * contract's scope to Cloud's catalog.
+ * is its own, from the contract; a challenge that names scopes must name that one first (the scopes
+ * the token holds follow it), which holds the contract's scope to Cloud's catalog.
  */
 async function checkWriteScope(ctx, label, client, tools, seen, writeTools) {
   const { report, env } = ctx;
@@ -1063,10 +1189,10 @@ async function checkWriteScope(ctx, label, client, tools, seen, writeTools) {
       why = result.isError ? "returned HTTP 200 with an isError result, not a 403" : `SUCCEEDED without ${scopeOf(tool.name)}`;
     } catch (err) {
       const answer = seen.at(-1);
-      const refused = answer?.status === 403 && (/insufficient_scope/i.test(answer.challenge) || /insufficient_scope/i.test(String(err?.message)));
-      const named = refused ? challengeScopes(answer.challenge) : null;
+      const refused = insufficientScope(answer, err);
+      const needed = refused ? challengeScopes(answer.challenge)?.[0] : undefined;
       if (!refused) why = `failed: HTTP ${answer?.status ?? "(none)"} ${String(err?.message ?? err).slice(0, 160)}`;
-      else if (named && !named.includes(scopeOf(tool.name))) why = `was refused for scope "${named.join(" ")}", but the contract says it needs ${scopeOf(tool.name)}`;
+      else if (needed && needed !== scopeOf(tool.name)) why = `was refused for scope "${needed}", but the contract says it needs ${scopeOf(tool.name)}`;
     }
     if (why) problems.push(`tools/call ${tool.name} ${why} (expected 403 insufficient_scope)`);
   }
@@ -1099,7 +1225,7 @@ function toolInput(tool, organization, fields, probe) {
  * an array (empty, never null, when there is none): that array is the signal for whether this
  * account can upload. Only the count is printed. Returns { driveConnections } or undefined after failing.
  */
-async function checkMediaQuota(ctx, label, client, tools) {
+async function checkMediaQuota(ctx, label, callRead, tools) {
   const { report, env } = ctx;
   const name = `${label}-media-quota`;
   const tool = tools.find((t) => t.name === MEDIA_QUOTA_TOOL);
@@ -1115,24 +1241,19 @@ async function checkMediaQuota(ctx, label, client, tools) {
     return undefined;
   }
   const args = organization && tool.inputSchema?.properties?.organizationId ? { organizationId: organization.value } : {};
-  try {
-    const result = await client.callTool({ name: tool.name, arguments: args });
-    if (result.isError) {
-      report.fail(name, `tools/call ${tool.name} returned isError`);
-      return undefined;
-    }
-    const quota = toolPayload(result);
-    if (!quota || !Array.isArray(quota.driveConnections)) {
-      report.fail(name, `tools/call ${tool.name} 200 but driveConnections is ${JSON.stringify(quota?.driveConnections ?? null)}, not an array (empty when the caller has no Drive connection, never null)`);
-      return undefined;
-    }
-    const backends = Array.isArray(quota.backends) ? quota.backends.join(",") : "(none)";
-    report.pass(name, `tools/call ${tool.name} 200 backends=${backends} driveConnections=${quota.driveConnections.length}${quota.driveConnections.length ? "" : " (no Drive connection)"}`);
-    return { driveConnections: quota.driveConnections };
-  } catch (err) {
-    report.fail(name, `tools/call ${tool.name} failed: ${err?.message ?? err}`);
+  const { result, problem } = await callRead(tool.name, args);
+  if (problem || result.isError) {
+    report.fail(name, problem ?? `tools/call ${tool.name} returned isError`);
     return undefined;
   }
+  const quota = toolPayload(result);
+  if (!quota || !Array.isArray(quota.driveConnections)) {
+    report.fail(name, `tools/call ${tool.name} 200 but driveConnections is ${JSON.stringify(quota?.driveConnections ?? null)}, not an array (empty when the caller has no Drive connection, never null)`);
+    return undefined;
+  }
+  const backends = Array.isArray(quota.backends) ? quota.backends.join(",") : "(none)";
+  report.pass(name, `tools/call ${tool.name} 200 backends=${backends} driveConnections=${quota.driveConnections.length}${quota.driveConnections.length ? "" : " (no Drive connection)"}`);
+  return { driveConnections: quota.driveConnections };
 }
 
 /** The counts of a getConnections check as one line: counts only, never a connection id, name or token. */
@@ -1141,14 +1262,11 @@ function connectionsCounts(c) {
 }
 
 /** One getConnections call: { page } (the JSON payload) or { problem }. */
-async function callConnections(client, tool, args) {
-  try {
-    const result = await client.callTool({ name: tool.name, arguments: args });
-    if (result.isError) return { problem: `tools/call ${tool.name} returned isError` };
-    return { page: toolPayload(result) };
-  } catch (err) {
-    return { problem: `tools/call ${tool.name} failed: ${err?.message ?? err}` };
-  }
+async function callConnections(callRead, tool, args) {
+  const { result, problem } = await callRead(tool.name, args);
+  if (problem) return { problem };
+  if (result.isError) return { problem: `tools/call ${tool.name} returned isError` };
+  return { page: toolPayload(result) };
 }
 
 /** A filter input's value for the tool's own property schema: an array when the input is one, else a scalar. */
@@ -1172,7 +1290,7 @@ function unusedFilterValue(prop, used) {
  * counts other connections is the known Cloud defect: a named skip, so one Cloud bug does not block
  * unrelated releases. Any other shape, and an isError result, fails.
  */
-async function checkConnectionsSummary(ctx, label, client, tools) {
+async function checkConnectionsSummary(ctx, label, callRead, tools) {
   const { report, env } = ctx;
   const name = `${label}-connections-summary`;
   const filterChecks = ["kind", "status", "type"].map((f) => `${name}-${f}`);
@@ -1189,7 +1307,7 @@ async function checkConnectionsSummary(ctx, label, client, tools) {
   const base = { ...(organization && props.organizationId ? { organizationId: organization.value } : {}), ...(props.pageSize ? { pageSize: CONNECTIONS_PAGE_SIZE } : {}) };
   const sent = (args) => `tools/call ${tool.name} ${Object.entries(args).filter(([k]) => k !== "organizationId").map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(" ")}`;
 
-  const unfiltered = await callConnections(client, tool, base);
+  const unfiltered = await callConnections(callRead, tool, base);
   let baseline;
   if (unfiltered.problem) {
     report.fail(name, unfiltered.problem);
@@ -1223,7 +1341,7 @@ async function checkConnectionsSummary(ctx, label, client, tools) {
       continue;
     }
     const args = { ...base, [input]: filterArgument(props[input], value) };
-    const answer = await callConnections(client, tool, args);
+    const answer = await callConnections(callRead, tool, args);
     if (answer.problem) {
       report.fail(check, answer.problem);
       continue;
@@ -1341,8 +1459,10 @@ async function checkMediaUpload(ctx, label, client, tools, quota) {
  * with the media writes' scopes: it is the only kind the media create and upload steps run for. `mcpPath` is the MCP
  * URL to connect to ("/mcp" by default, or "/", the root). `catalogOnly` stops after initialize and the
  * exact tools/list: the root pass checks that a root-audience token gets the same catalog, not every tool again.
+ * `requestedScopes` is the scope list the token was asked for (the test account); with it a read refused
+ * with 403 insufficient_scope says whether the smoke had requested that scope (readFailure).
  */
-export async function checkSignedIn(ctx, label, token, { withoutWriteScope = false, scope, writeToken = false, mcpPath = "/mcp", catalogOnly = false } = {}) {
+export async function checkSignedIn(ctx, label, token, { withoutWriteScope = false, scope, writeToken = false, mcpPath = "/mcp", catalogOnly = false, requestedScopes } = {}) {
   const { base, report, env } = ctx;
   const answers = [];
   const fetch = async (input, init) => {
@@ -1353,6 +1473,15 @@ export async function checkSignedIn(ctx, label, token, { withoutWriteScope = fal
     return res;
   };
   const client = new Client({ name: CLIENT_NAME_PREFIX, version: VERSION });
+  /** One read tools/call: { result } or { problem }, a refusal for scope named by tool and scope. */
+  const callRead = async (name, args) => {
+    answers.length = 0;
+    try {
+      return { result: await client.callTool({ name, arguments: args }) };
+    } catch (err) {
+      return { problem: readFailure(name, err, answers.at(-1), requestedScopes) };
+    }
+  };
   const transport = new StreamableHTTPClientTransport(new URL(mcpUrl(base, mcpPath)), { requestInit: { headers: { Authorization: `Bearer ${token}` } }, fetch });
   // The original /mcp lines stay as they were; another path names itself.
   const at = mcpPath === "/mcp" ? "" : ` on ${mcpPath}`;
@@ -1408,28 +1537,49 @@ export async function checkSignedIn(ctx, label, token, { withoutWriteScope = fal
 
     // The media floor: the quota says whether this account has a Drive connection, which decides what the create and upload can do.
     if (expected.required.includes(MEDIA_QUOTA_TOOL)) {
-      const quota = await checkMediaQuota(ctx, label, client, tools);
+      const quota = await checkMediaQuota(ctx, label, callRead, tools);
       if (writeToken && quota && !quota.driveConnections.length) await checkMediaCreateWithoutDrive(ctx, label, client, tools, answers);
       if (writeToken) await checkMediaUpload(ctx, label, client, tools, quota);
     }
 
-    if (names.includes(CONNECTIONS_TOOL)) await checkConnectionsSummary(ctx, label, client, tools);
+    if (names.includes(CONNECTIONS_TOOL)) await checkConnectionsSummary(ctx, label, callRead, tools);
 
     const call = readCall(tools, fromEnv(env, "organization"));
     if (call.skip) {
       report.skip(`${label}-tools-call`, call.skip);
       return;
     }
-    try {
-      const result = await client.callTool({ name: call.name, arguments: call.arguments });
-      if (result.isError) report.fail(`${label}-tools-call`, `tools/call ${call.name} returned isError`);
-      else report.pass(`${label}-tools-call`, `tools/call ${call.name} 200`);
-    } catch (err) {
-      report.fail(`${label}-tools-call`, `tools/call ${call.name} failed: ${err?.message ?? err}`);
-    }
+    const { result, problem } = await callRead(call.name, call.arguments);
+    if (problem) report.fail(`${label}-tools-call`, problem);
+    else if (result.isError) report.fail(`${label}-tools-call`, `tools/call ${call.name} returned isError`);
+    else report.pass(`${label}-tools-call`, `tools/call ${call.name} 200`);
   } finally {
     await client.close().catch(() => {});
   }
+}
+
+/**
+ * `user-token-read-scopes`: what the test-account token was asked for and granted, against the read
+ * scopes the checks need (scopePlan). A granted scope (the token answer's `scope`) that lacks one the
+ * smoke requested fails: consent or the authorization server dropped it. A read scope the
+ * authorization server does not advertise was not requested, and its tools are called without it, as
+ * before Cloud required a read scope: a named skip, not a failure, so a Cloud without the read scopes
+ * (or without `scopes_supported`) still passes. If that Cloud does refuse such a read, the read's own
+ * check fails (readFailure).
+ */
+export function checkReadScopes(ctx, granted) {
+  const plan = ctx.scopePlan ?? scopePlan(undefined);
+  const name = "user-token-read-scopes";
+  const requested = plan.requested.join(" ");
+  const dropped = typeof granted === "string" ? plan.requested.filter((s) => !hasScope(granted, s)) : [];
+  if (dropped.length) return ctx.report.fail(name, `requested "${requested}" but the token was granted "${granted}", which lacks ${dropped.join(", ")}`);
+  const grantedNote = typeof granted === "string" ? `granted "${granted}"` : "the token answer names no granted scope";
+  if (plan.unadvertised.length) {
+    const left = plan.unadvertised.map((s) => `${s} (${plan.wanted.get(s).join(", ")})`).join(", ");
+    const why = plan.advertised ? "not in the authorization server's scopes_supported" : "not requested: the authorization server metadata has no scopes_supported";
+    return ctx.report.skip(name, `${left} ${plan.unadvertised.length === 1 ? "is" : "are"} ${why}, so those tools are called without it, as before Cloud required a read scope; requested "${requested}", ${grantedNote}`);
+  }
+  ctx.report.pass(name, `requested "${requested}", ${grantedNote}: every read scope the checks need (${[...plan.wanted.keys()].join(", ")})`);
 }
 
 /**
@@ -1549,6 +1699,8 @@ export async function run({ base: rawBase, env = process.env, fetch: fetchImpl =
 
   const issuer = await step("prm", () => checkProtectedResource(ctx));
   const as = await step("as-metadata", () => checkAuthorizationServer(ctx, issuer));
+  // The scopes the client registers with and the test account asks for: the read tools' scopes the authorization server advertises.
+  ctx.scopePlan = scopePlan(as?.scopes_supported);
   await step("healthz", () => checkHealth(ctx));
   await step("mcp-401", () => checkUnauthenticated(ctx));
   await step("mcp-landing", () => checkLanding(ctx));
@@ -1585,7 +1737,8 @@ export async function run({ base: rawBase, env = process.env, fetch: fetchImpl =
   else {
     userToken = await step("user-token", () => obtainUserToken(ctx, as, registered.clientId, email, password));
     if (userToken) {
-      await step("user-token-initialize", () => checkSignedIn(ctx, "user-token", userToken, { withoutWriteScope: true, scope: ctx.scopes?.get(userToken) }));
+      checkReadScopes(ctx, ctx.scopes?.get(userToken));
+      await step("user-token-initialize", () => checkSignedIn(ctx, "user-token", userToken, { withoutWriteScope: true, scope: ctx.scopes?.get(userToken), requestedScopes: ctx.scopePlan.requested }));
       // The root URL is the public one: a token for the root resource must get the same catalog on "/".
       await step("user-token-root", () => checkRootSignedIn(ctx, as, registered.clientId, email, password));
     }

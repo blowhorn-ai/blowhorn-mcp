@@ -21,7 +21,7 @@ import { LANDING_HEADERS, landingPage } from "../src/landing.js";
 import { AUTHORIZATION_SERVER, PRM_PATH, PRM_ROOT, PUBLIC_ORIGIN, protectedResourceMetadata } from "../src/metadata.js";
 import { TOOLS_CONTRACT, TOOL_SCOPES, WRITE_SCOPES, WRITE_TOOLS, describeWithoutScope, expectedToolsForCloudVersion, scopeOf } from "../scripts/hosted-tools.js";
 import { toolsContractProblems } from "../scripts/tools-contract.js";
-import { CLIENT_NAME_PREFIX, ENV_NAMES, EXPECTED_TOOLS, OPTIONAL_TOOLS, REDIRECT_URI, STAGING_ACCOUNT_UNPROVISIONED, USER_AGENT, WRONG_AUDIENCE_RESOURCE, run } from "../scripts/smoke-hosted.js";
+import { BASE_SCOPES, CLIENT_NAME_PREFIX, ENV_NAMES, EXPECTED_TOOLS, OPTIONAL_TOOLS, READ_TOOLS_CALLED, REDIRECT_URI, STAGING_ACCOUNT_UNPROVISIONED, USER_AGENT, WRONG_AUDIENCE_RESOURCE, run, scopePlan } from "../scripts/smoke-hosted.js";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts", "smoke-hosted.js");
 const GOOD = "mcp-user-token-0123456789abcdef";
@@ -209,7 +209,9 @@ async function mockOrigin(t, options = {}) {
     const challenge = options.challenge ?? `Bearer resource_metadata="${prm}"`;
     // asAppended serves only a non-standard path so the RFC 8414 origin-root fetch 404s.
     const asPath = options.asAppended ? "/.well-known/oauth-authorization-server/mcp" : `/.well-known/oauth-authorization-server${issuerPath}`;
-    const asDoc = { issuer: options.asIssuer ?? issuer, authorization_endpoint: options.authorizeAt ?? `${issuer}/oauth2/auth`, token_endpoint: `${issuer}/oauth2/token`, response_types_supported: ["code"], registration_endpoint: registration };
+    const asDoc = { issuer: options.asIssuer ?? issuer, authorization_endpoint: options.authorizeAt ?? `${issuer}/oauth2/auth`, token_endpoint: `${issuer}/oauth2/token`, response_types_supported: ["code"], registration_endpoint: registration, ...(options.scopesSupported ? { scopes_supported: options.scopesSupported } : {}) };
+    // The scopes the last authorize asked for: what a consent page lists, and what Hydra grants unless a test says otherwise.
+    const askedScopes = () => (state.authorize?.get("scope") ?? "").split(" ").filter(Boolean);
     // The browser landing page, as the Worker answers a navigation with no Authorization.
     const isMcpPath = url.pathname === "/" || url.pathname === "/mcp";
     if (req.method === "GET" && isMcpPath && !req.headers.authorization && /text\/html/.test(req.headers.accept ?? "") && !/application\/json|text\/event-stream/.test(req.headers.accept)) {
@@ -260,9 +262,17 @@ async function mockOrigin(t, options = {}) {
         if (options.consent === "api") {
           return redirect(302, `${state.urls.origin}/oauth/consent?consent_challenge=${url.searchParams.get("consent_challenge")}`, { "Set-Cookie": `oauth_consent_test=${CONSENT_BINDING}; Path=/api/identity/oauth/consent-requests; HttpOnly; Secure; SameSite=Strict` });
         }
-        return html(200, `<html><form method="post" action="/consent"><input type="hidden" name="consent_challenge" value="${url.searchParams.get("consent_challenge")}"><input type="checkbox" name="grant_scope" value="openid" checked><button type="submit" name="submit" value="deny">Deny</button><button type="submit" name="submit" value="accept">Allow</button></form></html>`);
+        // A Hydra-style form: one checked grant_scope box per scope the client asked for, unless a test makes it offer others.
+        return html(200, `<html><form method="post" action="/consent"><input type="hidden" name="consent_challenge" value="${url.searchParams.get("consent_challenge")}">${(options.consentOffers ?? askedScopes()).map((s) => `<input type="checkbox" name="grant_scope" value="${s}" checked>`).join("")}<button type="submit" name="submit" value="deny">Deny</button><button type="submit" name="submit" value="accept">Allow</button></form></html>`);
       case "GET /oauth/consent":
         return html(200, '<html><div id="root"></div><script src="/app.js"></script></html>');
+      case "GET /api/identity/oauth/consent-requests": {
+        // getOauthConsentRequest: the pending request with the scopes the client asked for (consentRequested overrides; "none" is a Cloud without the read).
+        state.consentReads = [...(state.consentReads ?? []), { cookie, query: url.searchParams }];
+        if (options.consent !== "api" || options.consentRequested === "none") return json(404, { error: "not found" });
+        if (!cookie.includes(`oauth_consent_test=${CONSENT_BINDING}`)) return json(401, { error: "unauthenticated" });
+        return json(200, { consentChallenge: url.searchParams.get("consentChallenge"), client: { clientId: "client-1", clientName: "smoke", verified: false }, requestedScopes: options.consentRequested ?? askedScopes() });
+      }
       case "POST /api/identity/oauth/consent-requests/accept": {
         let body;
         try {
@@ -271,6 +281,7 @@ async function mockOrigin(t, options = {}) {
           return json(400, { error: "invalid body" });
         }
         state.consentApi = { body, cookie, query: url.searchParams };
+        state.consentAccepts = (state.consentAccepts ?? 0) + 1;
         if (options.consent !== "api") return json(404, { error: "not found" });
         if (!cookie.includes(`oauth_consent_test=${CONSENT_BINDING}`)) return json(401, { error: "unauthenticated" });
         if (body.consentChallenge !== "consent-1") return json(400, { error: "bad challenge" });
@@ -289,7 +300,9 @@ async function mockOrigin(t, options = {}) {
         const wrongMint = `${state.urls.origin}/mcp`;
         if (resource === state.urls.rootResource && options.refuseRoot) return json(400, { error: "invalid_target", error_description: "root resource not trusted" });
         const access = resource === wrongMint || (options.mintForeign && resource === WRONG_AUDIENCE_RESOURCE) ? WRONG : resource === state.urls.rootResource ? ROOT_USER : USER;
-        return json(200, { access_token: access, token_type: "bearer", expires_in: 3600, scope: options.grantScope ?? "openid offline_access", refresh_token: REFRESH });
+        const granted = options.grantScope ?? askedScopes().join(" ");
+        state.granted = { ...state.granted, [access]: granted };
+        return json(200, { access_token: access, token_type: "bearer", expires_in: 3600, scope: granted, refresh_token: REFRESH });
       }
       case `GET ${PRM_PATH}`:
         return json(200, { ...protectedResourceMetadata("/mcp"), resource: state.urls.resource, authorization_servers: [issuer], ...options.prm });
@@ -345,10 +358,18 @@ async function mockOrigin(t, options = {}) {
         if (body?.method === "tools/call" && body.params?.name === "createMediaAsset" && options.createNoDrive) {
           return json(404, { code: "meshery_cloud-3880", severity: "ERROR", short_description: ["No live Google Drive connection"] });
         }
+        // Cloud's step-up challenge (layer5io/meshery-cloud#6604): the needed scope first, then the scopes the token holds, sorted.
+        const token = auth.slice("Bearer ".length);
+        const held = (state.granted?.[token] ?? "").split(" ").filter(Boolean);
+        const stepUp = (needed) => json(403, { error: "insufficient_scope" }, { "WWW-Authenticate": `Bearer error="insufficient_scope", scope="${[needed, ...held.filter((s) => s !== needed).sort()].join(" ")}", resource_metadata="${prm}"` });
         if (body?.method === "tools/call" && WRITE_TOOLS.includes(body.params?.name) && !options.writeSucceeds && !(options.writeSucceedsFor ?? []).includes(body.params.name)) {
           // Cloud names the scope its catalog gives the tool; options.challengeScope makes it name another.
-          const needed = options.challengeScope ?? TOOL_SCOPES[body.params.name];
-          return json(403, { error: "insufficient_scope" }, { "WWW-Authenticate": `Bearer error="insufficient_scope", scope="${needed}", resource_metadata="${prm}"` });
+          return stepUp(options.challengeScope ?? TOOL_SCOPES[body.params.name]);
+        }
+        // enforceReadScopes: a Cloud that gates reads too refuses a minted token without the read's scope. refuseReads: tools it refuses whatever the token holds; readChallengeScope names another scope.
+        const readName = body?.method === "tools/call" && !WRITE_TOOLS.includes(body.params?.name) ? body.params.name : undefined;
+        if (readName && (options.refuseReads?.includes(readName) || (options.enforceReadScopes && token in (state.granted ?? {}) && !held.includes(TOOL_SCOPES[readName])))) {
+          return stepUp(options.readChallengeScope ?? TOOL_SCOPES[readName]);
         }
         if (req.method === "GET") return json(405, {});
         return mcpAnswer(req, res, body, options.tools ?? EXPECTED_TOOLS, options);
@@ -448,6 +469,7 @@ test("no tokens: discovery, the 401 challenge and registration pass, the signed-
     response_types: ["code"],
     token_endpoint_auth_method: "none",
     application_type: "native",
+    scope: "openid offline_access",
   });
 });
 
@@ -807,7 +829,10 @@ test("test account verified: authorization code + PKCE through login and a plain
   assert.deepStrictEqual(Object.fromEntries(login.form), { identifier: EMAIL, password: PASSWORD, method: "password", csrf_token: CSRF });
   assert.strictEqual(login.query.get("id"), "flow-1");
   assert.ok(login.cookie.includes(`csrf_token_1=${CSRF_COOKIE}`), "the flow's cookies are forwarded");
-  assert.deepStrictEqual(Object.fromEntries(mock.state.consent), { consent_challenge: "consent-1", grant_scope: "openid", submit: "accept" });
+  // A server without scopes_supported: the old two scopes, each box the page offers granted, nothing else.
+  assert.deepStrictEqual([...mock.state.consent], [["consent_challenge", "consent-1"], ["grant_scope", "openid"], ["grant_scope", "offline_access"], ["submit", "accept"]]);
+  assert.strictEqual(status["user-token-read-scopes"], "skip", out);
+  assert.match(out, /SKIP user-token-read-scopes: content:read \(getMediaAssetQuota, listContentItems\), connections:read \(getConnections\), events:read \(getEvents\) are not requested: the authorization server metadata has no scopes_supported, so those tools are called without it, as before Cloud required a read scope; requested "openid offline_access", granted "openid offline_access"/);
   const tokens = mock.state.tokens ?? [mock.state.token];
   assert.deepStrictEqual(tokens.map((tok) => tok.get("resource")), ["https://mcp.blowhorn.ai/mcp", "https://mcp.blowhorn.ai", WRONG_AUDIENCE_RESOURCE]);
   const tok = tokens[0];
@@ -1183,6 +1208,114 @@ test("scope messages group tools by the scope each needs, and an unknown tool ha
   assert.strictEqual(describeWithoutScope(["insertContentItem", "updateContentItem"]), "insertContentItem, updateContentItem without content:write");
   assert.strictEqual(describeWithoutScope(["insertContentItem", "getEvents", "updateContentItem"]), "insertContentItem, updateContentItem without content:write; getEvents without events:read");
   assert.throws(() => scopeOf("deleteEverything"), /deleteEverything is not an operation in schemas\/hosted-mcp-tools\.json/);
+});
+
+/** scopes_supported once Cloud gates reads (layer5io/meshery-cloud#6604), and before it (production today). */
+const READ_SCOPES_CLOUD = ["openid", "offline_access", "offline", "content:read", "content:write", "schedule:read", "connections:read", "events:read", "account:read"];
+const CONTENT_ONLY_CLOUD = ["openid", "offline_access", "offline", "content:read", "content:write"];
+/** What the test account asks for against READ_SCOPES_CLOUD: the scopes of the reads the checks call, never a write scope. */
+const READ_REQUEST = "openid offline_access content:read connections:read events:read";
+const READ_CHECKS = ["user-token-media-quota", "user-token-connections-summary", "user-token-tools-call"];
+
+test("the scope plan: openid offline_access plus each called read's contract scope as far as scopes_supported lists it, and never a write scope", () => {
+  const full = scopePlan(READ_SCOPES_CLOUD);
+  assert.deepStrictEqual(full.requested, READ_REQUEST.split(" "));
+  assert.deepStrictEqual(full.unadvertised, []);
+  assert.deepStrictEqual(Object.fromEntries(full.wanted), { "content:read": ["getMediaAssetQuota", "listContentItems"], "connections:read": ["getConnections"], "events:read": ["getEvents"] });
+  for (const tool of READ_TOOLS_CALLED) assert.ok(full.requested.includes(scopeOf(tool)), `${tool}'s scope is requested`);
+  assert.ok(!full.requested.some((s) => WRITE_SCOPES.includes(s)), "no write scope is ever requested: the writes must stay refused");
+  const today = scopePlan(CONTENT_ONLY_CLOUD);
+  assert.deepStrictEqual(today.requested, [...BASE_SCOPES, "content:read"]);
+  assert.deepStrictEqual(today.unadvertised, ["connections:read", "events:read"]);
+  const none = scopePlan(undefined);
+  assert.deepStrictEqual([none.advertised, none.requested], [false, [...BASE_SCOPES]]);
+});
+
+test("read scopes advertised: the client registers with and asks for exactly the reads' scopes, consent is given for them, and every read passes on a Cloud that gates reads while the writes stay refused", async (t) => {
+  for (const consent of ["api", "form"]) {
+    const mock = await production(t, { version: MEDIA.production, tools: MEDIA_TOOLS, consent, scopesSupported: READ_SCOPES_CLOUD, enforceReadScopes: true });
+    const { code, status, out } = await smoke(mock, REFUSE_ACCOUNT);
+    assert.strictEqual(code, 0, `${consent}\n${out}`);
+    assert.strictEqual(mock.state.registered.scope, READ_REQUEST);
+    assert.match(out, new RegExp(`PASS dcr: .* scope="${READ_REQUEST}"`));
+    for (const a of mock.state.authorizes) assert.strictEqual(a.get("scope"), READ_REQUEST, "every mint asks for the same scopes the client registered with");
+    if (consent === "api") {
+      assert.ok(mock.state.consentReads.every((r) => r.query.get("consentChallenge") === "consent-1" && r.cookie.includes(`oauth_consent_test=${CONSENT_BINDING}`)), "the consent request is read with the binding cookie before the accept");
+      assert.match(out, new RegExp(`PASS user-consent: consent-request API at .* accepted: POST .* 200 for requestedScopes "${READ_REQUEST}"`));
+    } else {
+      assert.deepStrictEqual(mock.state.consent.getAll("grant_scope"), READ_REQUEST.split(" "));
+    }
+    assert.match(out, new RegExp(`PASS user-token-read-scopes: requested "${READ_REQUEST}", granted "${READ_REQUEST}": every read scope the checks need \\(content:read, connections:read, events:read\\)`));
+    for (const name of [...READ_CHECKS, "user-token-write-scope"]) assert.strictEqual(status[name], "pass", `${name}\n${out}`);
+    assert.match(out, /PASS user-token-tools-call: tools\/call getEvents 200/);
+  }
+});
+
+test("read scopes not advertised (production today): only the advertised content:read is requested, the rest is a named skip, and those reads are called as before", async (t) => {
+  const mock = await production(t, { version: MEDIA.production, tools: MEDIA_TOOLS, consent: "api", scopesSupported: CONTENT_ONLY_CLOUD });
+  const { code, status, out } = await smoke(mock, REFUSE_ACCOUNT);
+  assert.strictEqual(code, 0, out);
+  assert.strictEqual(mock.state.registered.scope, "openid offline_access content:read");
+  assert.strictEqual(mock.state.authorizes[0].get("scope"), "openid offline_access content:read");
+  assert.strictEqual(status["user-token-read-scopes"], "skip", out);
+  assert.match(out, /SKIP user-token-read-scopes: connections:read \(getConnections\), events:read \(getEvents\) are not in the authorization server's scopes_supported, so those tools are called without it, as before Cloud required a read scope; requested "openid offline_access content:read", granted "openid offline_access content:read"/);
+  for (const name of [...READ_CHECKS, "user-token-write-scope"]) assert.strictEqual(status[name], "pass", `${name}\n${out}`);
+});
+
+test("a read refused with 403 insufficient_scope for a scope the smoke requested fails, naming the tool and the scope", async (t) => {
+  const refused = await smoke(await production(t, { version: MEDIA.production, tools: MEDIA_TOOLS, consent: "api", scopesSupported: READ_SCOPES_CLOUD, refuseReads: ["getMediaAssetQuota", "getConnections", "getEvents"] }), REFUSE_ACCOUNT);
+  assert.strictEqual(refused.code, 1, refused.out);
+  assert.strictEqual(refused.status["user-token-read-scopes"], "pass", "the grant was right; Cloud refused anyway");
+  for (const [check, tool] of [["user-token-media-quota", "getMediaAssetQuota"], ["user-token-connections-summary", "getConnections"], ["user-token-tools-call", "getEvents"]]) {
+    assert.strictEqual(refused.status[check], "fail", `${check}\n${refused.out}`);
+    assert.match(refused.out, new RegExp(`FAIL ${check}: tools/call ${tool} was refused with 403 insufficient_scope for ${scopeOf(tool)}, which the smoke requested at registration and authorization`));
+  }
+
+  // Consent or the authorization server dropping the read scopes: the grant check fails, and so does each read Cloud then refuses.
+  const dropped = await smoke(await production(t, { version: MEDIA.production, tools: MEDIA_TOOLS, consent: "api", scopesSupported: READ_SCOPES_CLOUD, enforceReadScopes: true, grantScope: "openid offline_access" }), REFUSE_ACCOUNT);
+  assert.strictEqual(dropped.code, 1, dropped.out);
+  assert.match(dropped.out, new RegExp(`FAIL user-token-read-scopes: requested "${READ_REQUEST}" but the token was granted "openid offline_access", which lacks content:read, connections:read, events:read`));
+  assert.match(dropped.out, /FAIL user-token-tools-call: tools\/call getEvents was refused with 403 insufficient_scope for events:read, which the smoke requested/);
+});
+
+test("a Cloud that gates a read scope it does not advertise fails that read, naming the scope; a refusal for another scope than the contract's fails naming both", async (t) => {
+  const unadvertised = await smoke(await production(t, { version: MEDIA.production, tools: MEDIA_TOOLS, consent: "api", scopesSupported: CONTENT_ONLY_CLOUD, enforceReadScopes: true }), REFUSE_ACCOUNT);
+  assert.strictEqual(unadvertised.code, 1, unadvertised.out);
+  assert.strictEqual(unadvertised.status["user-token-read-scopes"], "skip");
+  assert.strictEqual(unadvertised.status["user-token-media-quota"], "pass", "content:read is advertised, requested and granted");
+  assert.match(unadvertised.out, /FAIL user-token-tools-call: tools\/call getEvents was refused with 403 insufficient_scope for events:read, which the authorization server does not advertise in scopes_supported, so no client can register for it/);
+  assert.match(unadvertised.out, /FAIL user-token-connections-summary: tools\/call getConnections was refused with 403 insufficient_scope for connections:read, which the authorization server does not advertise/);
+
+  const other = await smoke(await production(t, { version: MEDIA.production, tools: MEDIA_TOOLS, consent: "api", scopesSupported: READ_SCOPES_CLOUD, refuseReads: ["getEvents"], readChallengeScope: "schedule:read" }), REFUSE_ACCOUNT);
+  assert.strictEqual(other.code, 1, other.out);
+  assert.match(other.out, /FAIL user-token-tools-call: tools\/call getEvents was refused with 403 insufficient_scope for scope "schedule:read", but the contract says it needs events:read/);
+
+  // A supplied token: the smoke did not choose its scopes, so the refusal says the token lacks the scope.
+  const supplied = await smoke(await production(t, { refuseReads: ["getEvents"] }), ORG);
+  assert.match(supplied.out, /FAIL mcp-token-tools-call: tools\/call getEvents was refused with 403 insufficient_scope for events:read: this token does not hold it/);
+});
+
+test("consent is given for exactly the requested scopes: a consent request or form listing another set fails and is never accepted; a Cloud without the consent read still accepts", async (t) => {
+  const wider = await smoke(await production(t, { consent: "api", scopesSupported: READ_SCOPES_CLOUD, consentRequested: [...READ_REQUEST.split(" "), "content:write"] }), ACCOUNT);
+  assert.strictEqual(wider.code, 1, wider.out);
+  assert.match(wider.out, new RegExp(`FAIL user-consent: the consent request at https://cloud\\.blowhorn\\.ai/oauth/consent lists "${READ_REQUEST} content:write", which adds content:write, which the smoke did not request; consent was not given`));
+  assert.strictEqual(wider.status["user-token"], undefined, "no token without consent");
+
+  const widerMock = await production(t, { consent: "form", scopesSupported: READ_SCOPES_CLOUD, consentOffers: [...READ_REQUEST.split(" "), "content:write"] });
+  const widerForm = await smoke(widerMock, ACCOUNT);
+  assert.strictEqual(widerForm.code, 1, widerForm.out);
+  assert.match(widerForm.out, /FAIL user-consent: the consent form at https:\/\/cloud\.blowhorn\.ai\/consent offers ".* content:write", which adds content:write, which the smoke did not request; consent was not given/);
+  assert.strictEqual(widerMock.state.consent, undefined, "the form was not submitted");
+
+  const narrower = await smoke(await production(t, { consent: "form", scopesSupported: READ_SCOPES_CLOUD, consentOffers: ["openid", "offline_access"] }), ACCOUNT);
+  assert.match(narrower.out, /FAIL user-consent: the consent form at .* offers "openid offline_access", which lacks content:read, connections:read, events:read, which the smoke requested; consent was not given/);
+
+  const noRead = await production(t, { consent: "api", scopesSupported: READ_SCOPES_CLOUD, consentRequested: "none" });
+  const accepted = await smoke(noRead, { ...ACCOUNT, SMOKE_HOSTED_ORGANIZATION_ID: "org-1" });
+  assert.strictEqual(accepted.code, 0, accepted.out);
+  assert.match(accepted.out, /GET https:\/\/cloud\.blowhorn\.ai\/api\/identity\/oauth\/consent-requests 404 did not list the requested scopes; the accept grants what the client requested/);
+  assert.match(accepted.out, /PASS user-consent: consent-request API at .* accepted: POST .*\/accept 200\n/);
+  assert.strictEqual(accepted.status["user-token-read-scopes"], "pass", "the granted scope is still held to the request");
 });
 
 test("getMediaAssetQuota must answer driveConnections as an array: null or absent fails, a list is counted and never printed", async (t) => {
