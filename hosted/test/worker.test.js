@@ -453,9 +453,11 @@ test("a Cloud 401 or 403 insufficient_scope names the metadata of the path the c
         headers: { "Content-Type": "application/json", "WWW-Authenticate": `Bearer ${STEP_UP_PARAMS}, resource_metadata="${cloudPrm}"` },
       }));
       for (const [url, prm] of [[ROOT, ROOT_PRM], [MCP, PRM]]) {
-        for (const method of ["tools/call", "tools/list"]) {
+        // resources/read included: Cloud gates cloud://account/context on account:read the same way (layer5io/meshery-cloud#6606).
+        const params = { "tools/call": { name: "getEvents", arguments: {} }, "resources/read": { uri: "cloud://account/context" }, "tools/list": {} };
+        for (const method of Object.keys(params)) {
           const at = `${status} ${cloudPrm} ${url} ${method}`;
-          const { res, text } = await call(rpc(method, method === "tools/call" ? { name: "getEvents", arguments: {} } : {}, auth, url));
+          const { res, text } = await call(rpc(method, params[method], auth, url));
           assert.strictEqual(res.status, status, at);
           assert.strictEqual(res.headers.get("WWW-Authenticate"), `Bearer ${STEP_UP_PARAMS}, resource_metadata="${prm}"`, at);
           assert.strictEqual(text, STEP_UP_BODY, at);

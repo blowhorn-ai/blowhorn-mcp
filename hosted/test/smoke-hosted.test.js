@@ -144,7 +144,7 @@ function pageOf(items, key, params, size = Infinity, loop = false) {
   return { [key]: items.slice(loop ? 0 : offset, loop ? size : end), ...(next ? { nextCursor: next } : {}) };
 }
 
-/** A tool's title and annotations as Cloud serves them from layer5io/meshery-cloud#6606, or as `annotations` breaks them. */
+/** A tool's title and annotations as Cloud serves them, or as `annotations` breaks them. */
 function annotate(tool, annotations) {
   const write = WRITE_TOOLS.includes(tool.name);
   if (annotations === "some" && tool.name !== EXPECTED_TOOLS[0]) return tool;
@@ -153,8 +153,8 @@ function annotate(tool, annotations) {
 }
 
 /**
- * Cloud's MCP answer. `options.surface` serves the protocol surface of layer5io/meshery-cloud#6606:
- * `resources` and `prompts` advertise and answer those capabilities (`"empty"` lists none, `"broken"`
+ * Cloud's MCP answer. `options.surface` serves more of the protocol: `resources` and `prompts`
+ * (layer5io/meshery-cloud#6606) advertise and answer those capabilities (`"empty"` lists none, `"broken"`
  * fails the list), `annotations` gives every tool a title and annotations (`"some"`, `"wrong-read"`,
  * `"wrong-write"` break them), `pageSize` pages every list and `loop` makes a cursor never end.
  * `prompts: "arguments"` lists only prompts that need an argument.
@@ -1473,11 +1473,12 @@ test("a test-account token that is granted content:write fails and no write tool
 const SURFACE_CHECKS = ["mcp-token-tool-annotations", "mcp-token-resources", "mcp-token-prompts"];
 const FULL_SURFACE = { resources: true, prompts: true, annotations: "all" };
 
-test("a Cloud without resources, prompts, titles or annotations (production before the change): each is a named skip, and the run passes", async (t) => {
+test("a Cloud without resources, prompts, titles or annotations: each is a named skip, and the run passes", async (t) => {
   const { code, status, out } = await smoke(await production(t), ORG);
   assert.strictEqual(code, 0, out);
   for (const name of SURFACE_CHECKS) assert.strictEqual(status[name], "skip", `${name}\n${out}`);
-  assert.match(out, new RegExp(`SKIP mcp-token-tool-annotations: tools/list: no tool carries a title or annotations: this Cloud does not serve them yet \\(${SURFACE_CHANGE.replace(/[/#.]/g, "\\$&")}\\)`));
+  assert.match(out, /SKIP mcp-token-tool-annotations: tools\/list: no tool carries a title or annotations: this Cloud does not serve them\n/);
+  assert.strictEqual(SURFACE_CHANGE, "layer5io/meshery-cloud#6606");
   assert.match(out, /SKIP mcp-token-resources: initialize advertises no resources capability: this Cloud does not serve resources yet \(layer5io\/meshery-cloud#6606\)/);
   assert.match(out, /SKIP mcp-token-prompts: initialize advertises no prompts capability: this Cloud does not serve prompts yet \(layer5io\/meshery-cloud#6606\)/);
 });
@@ -1535,7 +1536,7 @@ test("listAll follows nextCursor to the last page, and refuses a page without th
 
 test("judgeToolAnnotations: none served is a skip; once served, titles, annotations and readOnlyHint are held to the contract", () => {
   const plain = [{ name: "getEvents" }, { name: "insertContentItem" }];
-  assert.match(judgeToolAnnotations(plain).skip, /layer5io\/meshery-cloud#6606/);
+  assert.match(judgeToolAnnotations(plain).skip, /no tool carries a title or annotations/);
   const good = [annotate({ name: "getEvents" }, "all"), annotate({ name: "insertContentItem" }, "all"), annotate({ name: "notInTheContract" }, "all")];
   assert.deepStrictEqual(judgeToolAnnotations(good).problems, []);
   // A tool the contract does not name needs a title and annotations, but its hints are not judged.

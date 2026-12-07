@@ -1461,7 +1461,7 @@ async function checkMediaUpload(ctx, label, client, tools, quota) {
   }
 }
 
-/** The Cloud change that serves resources, prompts, tool titles and annotations; a skip names it while the live Cloud lacks them. */
+/** The Cloud change that serves resources and prompts; a skip names it while the live Cloud lacks them. Tool titles and annotations are older. */
 export const SURFACE_CHANGE = "layer5io/meshery-cloud#6606";
 /** At most this many pages of one list method are followed, so a cursor that never ends cannot hang the smoke. */
 export const MAX_LIST_PAGES = 20;
@@ -1489,7 +1489,7 @@ export async function listAll(page, key) {
 
 /**
  * Tool titles and annotations, judged once Cloud serves them: `{ skip }` when no tool carries a title
- * or annotations (a Cloud before SURFACE_CHANGE), else `{ problems, detail }`. Once served, every tool
+ * or annotations (Cloud has served both since early 2026-11, so a skip means a Cloud that dropped them), else `{ problems, detail }`. Once served, every tool
  * must carry a non-empty `title` and an `annotations` object, a read in the tool contract must say
  * `readOnlyHint: true`, and a write must not. A tool the contract does not name is the tools-list
  * check's to report, so only its title and annotations are required here.
@@ -1498,7 +1498,7 @@ export function judgeToolAnnotations(tools) {
   const hasTitle = (t) => typeof t.title === "string" && t.title.trim() !== "";
   const hasAnnotations = (t) => t.annotations !== null && typeof t.annotations === "object" && !Array.isArray(t.annotations);
   if (!tools.some((t) => hasTitle(t) || hasAnnotations(t))) {
-    return { skip: `no tool carries a title or annotations: this Cloud does not serve them yet (${SURFACE_CHANGE})` };
+    return { skip: "no tool carries a title or annotations: this Cloud does not serve them" };
   }
   const names = (pick) => tools.filter(pick).map((t) => t.name);
   const noTitle = names((t) => !hasTitle(t));

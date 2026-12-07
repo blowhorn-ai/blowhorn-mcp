@@ -90,19 +90,19 @@ const CALLER_METHODS = Object.freeze(["tools/call", "resources/read"]);
  * decoders do (Go's encoding/json among them), and any spelling that names it counts, so no
  * spelling or duplicate key slips past the caller limit.
  */
-function names(message, method) {
+function namesMethod(message, method) {
   if (!message || typeof message !== "object" || Array.isArray(message)) return false;
   return Object.entries(message).some(([key, value]) => key.toLowerCase() === "method" && value === method);
 }
 
 /** Whether a parsed JSON-RPC message is a tools/call. */
 function isToolsCall(message) {
-  return names(message, "tools/call");
+  return namesMethod(message, "tools/call");
 }
 
 /** The method a parsed JSON-RPC message names that spends the caller limit, else null. */
 function callerMethod(message) {
-  return CALLER_METHODS.find((method) => names(message, method)) ?? null;
+  return CALLER_METHODS.find((method) => namesMethod(message, method)) ?? null;
 }
 
 /**

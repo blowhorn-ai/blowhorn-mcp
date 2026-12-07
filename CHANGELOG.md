@@ -10,16 +10,16 @@ launcher's, which every listing file follows.
   Cloud runs its own API routes for the caller to answer it
   (`cloud://account/context`, layer5io/meshery-cloud#6606). The list
   methods, `prompts/get`, `initialize` and `ping` stay free. A batch
-  carrying either is still refused uncounted, the `method` key still counts
-  however it is cased (and when any of two spellings names a counted
-  method), and the caller `429` answers the refused message's `id` read the
+  carrying either is still refused uncounted. The `method` key still counts
+  however it is cased, and when any of two spellings names a counted
+  method. The caller `429` answers the refused message's `id`, read the
   same way. Its log line now names the `method`. `resources/read` is not
   mapped to a tool error: Cloud answers a missing organization inside the
   resource. blowhorn-mcp-1010's descriptions say "tool calls and resource
   reads".
-- Hosted docs: `hosted/README.md` describes what Cloud now serves through
-  the gateway unchanged: tool titles, annotations, output schemas and
-  cursor paging, structured tool errors (`code`, `message`, `httpStatus`,
+- Hosted docs: `hosted/README.md` describes what Cloud serves through
+  the gateway unchanged: tool titles and annotations, and from
+  layer5io/meshery-cloud#6606 output schemas, cursor paging, structured tool errors (`code`, `message`, `httpStatus`,
   `errorCode`, `retryAfterSeconds`, `retryAt`, `remedy`), the
   `cloud://account/context` resource and the `draft-posts` and
   `weekly-results` prompts. Cloud contract items 6 and 7 name the new
@@ -27,8 +27,8 @@ launcher's, which every listing file follows.
 - Hosted smoke: `tools/list` is read to its last page (following
   `nextCursor`, at most 20 pages). New feature-detected checks
   `*-tool-annotations`, `*-resources` and `*-prompts`: a Cloud that does
-  not serve titles and annotations, or does not advertise the `resources`
-  or `prompts` capability, is a named skip citing
+  not serve titles and annotations is a named skip, and one that does not
+  advertise the `resources` or `prompts` capability is a named skip citing
   layer5io/meshery-cloud#6606; once served, every tool needs a title and
   annotations with `readOnlyHint` true on reads and not on writes,
   `resources/list` and `prompts/list` must list something, and a prompt with
