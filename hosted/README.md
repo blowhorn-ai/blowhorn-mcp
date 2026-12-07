@@ -113,8 +113,8 @@ What crosses the Worker, both ways, is filtered by an allowlist:
   without is Cloud's to reject. It is read, rather than piped, because the per-caller rate
   limit must see the JSON-RPC method before anything goes to Cloud.
 - **One JSON-RPC message per POST, when a Bearer token is present.** The
-  caller limit counts `tools/call`, and a batch (a JSON array) could hide any
-  number of them, so a request carrying a Bearer token whose body is a batch
+  caller limit counts `tools/call` and `resources/read`, and a batch (a JSON
+  array) could hide any number of them, so a request carrying a Bearer token whose body is a batch
   answers `400`, and one whose body is not JSON answers `400` (`-32700`). A
   request without a Bearer token is Cloud's to challenge, so its body is
   carried as is.
@@ -125,7 +125,7 @@ What crosses the Worker, both ways, is filtered by an allowlist:
   are served to any origin with `Access-Control-Allow-Origin: *`; that does
   not loosen `/` or `/mcp`.
 - **Rate limits.** Per network address on every request the Worker would
-  carry (`/`, `/mcp`, the metadata documents, and the OpenAI apps challenge), and per caller on a `tools/call`;
+  carry (`/`, `/mcp`, the metadata documents, and the OpenAI apps challenge), and per caller on a `tools/call` or a `resources/read`;
   over either, `429` with `Retry-After`. See [Rate limits](#rate-limits).
 - **Logs.** Workers Logs holds only the Worker's own lines:
   `upstream_failed` (the outcome, the route and the error's type, never a
@@ -158,6 +158,49 @@ claude mcp add --transport http blowhorn-cloud https://mcp.blowhorn.ai \
 ```
 
 The Worker treats both identically: it does not look inside the token.
+
+### Tools, resources, prompts and tool errors
+
+The Worker keeps no method list: every MCP method Cloud serves reaches the
+client unchanged, and nothing is added. From layer5io/meshery-cloud#6606,
+Cloud's `initialize` advertises the `tools`, `resources` and `prompts`
+capabilities. Cloud's `/mcp` is stateless, so it offers no resource
+subscriptions and sends no list-changed notifications.
+
+- **Tools.** `tools/list` pages by cursor (`nextCursor`; a page holds up to
+  100 entries). Each tool carries a `title`, `annotations` (`readOnlyHint`,
+  `destructiveHint`, `idempotentHint`, `openWorldHint`) and an
+  `outputSchema`; a result carries `structuredContent` beside its text.
+- **Structured tool errors.** A refused call is a `tools/call` result with
+  `isError: true` whose `structuredContent` names `code` (for example
+  `rate_limited`, `cap_reached`, `plan_required`, `insufficient_scope`,
+  `forbidden`, `not_found`, `conflict`, `invalid_request` or
+  `organization_selection_required`) and `message`, and when known
+  `httpStatus`, `errorCode` (Cloud's MeshKit code), `retryAfterSeconds`,
+  `retryAt`, `scope`, `remedy` and `choices`. The Worker passes it through
+  unread. It is Cloud's answer: the Worker's own `429` (`blowhorn-mcp-1010`,
+  [Rate limits](#rate-limits)) is a JSON-RPC error, not a tool error, and is
+  answered before Cloud is called.
+- **Resources.** `resources/list` and `resources/templates/list` name
+  `cloud://account/context` (who the account is, its organizations and the
+  selected one, the organization's plan features, the desktop app's last
+  check-in) and its template `cloud://account/context{?organizationId}`.
+  `resources/read` of it needs the `account:read` scope (a token without it
+  gets Cloud's `403` `insufficient_scope` step-up, rewritten as for a tool)
+  and runs Cloud's own API routes for the caller, so it **counts toward the
+  per-caller rate limit** like a `tools/call`. It is never mapped to a tool
+  error: Cloud answers a missing or ambiguous organization inside the
+  resource (HTTP `200`, the part under `unavailable` naming the
+  `?organizationId=` form to read), and a tool result is not a
+  `resources/read` answer.
+- **Prompts.** `prompts/list` and `prompts/get` serve `draft-posts` and
+  `weekly-results`. They call no Cloud API, so they never count toward the
+  caller limit; the tools the prompt's text leads to count when called.
+
+`make hosted-smoke` checks the titles and annotations, `resources/list`,
+`resources/templates/list`, `prompts/list` and `prompts/get` when Cloud
+advertises them, and names a skip when it does not (see
+[Post-release smoke](#post-release-smoke)).
 
 ### What changes for existing 0.1.x users
 
@@ -312,13 +355,20 @@ Worker does not enforce any of it.
    Cloud test; the Worker no longer does any of it. If Cloud cannot do it, do
    not deploy.
 6. **No redirects** from `/mcp` or the metadata, and the whole MCP protocol
-   (`initialize`, `notifications/*`, `tools/*`, `ping`, session headers, and
-   any stream Cloud serves) handled on `/mcp`, whichever public path the
-   request arrived on.
-7. **Request parsing parity.** The Worker counts a `tools/call` by reading the
-   JSON-RPC `method`, matching the key without regard to case. Cloud's decoder
-   must read the same message the same way, or a call could skip the caller
-   limit.
+   (`initialize`, `notifications/*`, `tools/*`, `resources/*`, `prompts/*`,
+   `ping`, session headers, and any stream Cloud serves) handled on `/mcp`,
+   whichever public path the request arrived on. A `resources/read` answers a
+   missing organization selection inside the resource (HTTP `200`), never
+   with the `409` the Worker maps for a `tools/call`
+   (layer5io/meshery-cloud#6606).
+7. **Request parsing parity.** The Worker counts a `tools/call` and a
+   `resources/read` by reading the JSON-RPC `method`, matching the key
+   without regard to case and counting when any spelling names one. Cloud's
+   decoder must read the same message the same way, or a call could skip the
+   caller limit. Every other method Cloud serves must call none of its API
+   routes for the caller (today `prompts/get` and the list methods call
+   none); a new method that does must be added to `CALLER_METHODS` in
+   `src/index.js` before Cloud serves it.
 8. **Client address.** The Worker forwards no client address. Cloud must not
    trust `X-Forwarded-For`, and must limit by token, user or client. Whether
    `CF-Connecting-IP` at Cloud is the end user or the Worker's egress for a
@@ -436,7 +486,7 @@ preflight are never limited.
 | Limit | Config key | Key | Allowed | Checked |
 |-------|------------|-----|---------|---------|
 | Per network address | `address` | `CF-Connecting-IP`; an IPv6 address by its /64 | 1200 requests per 60 s | First, on every `/`, `/mcp`, metadata, and OpenAI apps challenge request, before the token is read |
-| Per caller | `caller` | The hex SHA-256 of the bearer token, never the token | 60 tool calls per 60 s | Once the token and the body parse, before any Cloud call; only `tools/call` counts |
+| Per caller | `caller` | The hex SHA-256 of the bearer token, never the token | 60 calls per 60 s | Once the token and the body parse, before any Cloud call; only `tools/call` and `resources/read` count |
 
 The address limit counts every `/` and `/mcp`, protected resource metadata, and
 OpenAI apps challenge
@@ -458,13 +508,20 @@ per tool call (`initialize`, `notifications/initialized`, a `GET` and the
 the caller limit. The number lives only in `wrangler.jsonc`; raise it there
 if shared addresses hit it.
 
-The caller limit counts only `tools/call` messages: `initialize`,
-notifications, `tools/list` and `ping` never count, so a stateless client
-that sets up a session before each call spends one of its 60 per call. The
+The caller limit counts only the messages that make Cloud call its own API
+for the caller: `tools/call` (one Cloud route) and `resources/read` (Cloud
+reads a resource such as `cloud://account/context` through the same
+in-process dispatch as a tool, one or more routes per read). Both spend one
+budget. `initialize`, notifications, `tools/list`, `resources/list`,
+`resources/templates/list`, `prompts/list`, `prompts/get` and `ping` call
+nothing and never count, so a stateless client that sets up a session
+before each call spends one of its 60 per call. The
 Worker, when a Bearer token is present, parses the JSON-RPC body once,
 after the address limit, and refuses a batch (a JSON array) with a `400`
-before the caller limit, so a batch counts nothing; a single `tools/call`
-message counts one, however its `method` key is cased. A body that does not
+before the caller limit, so a batch counts nothing and reaches nothing,
+whatever it carries; a single `tools/call` or `resources/read` message
+counts one, however its `method` key is cased (if two spellings of the key
+name different methods, a counted one counts). A body that does not
 parse counts nothing and gets the `-32700` parse error. A request without a
 usable Bearer token spends no caller limit at all. On `GET` the Worker answers
 the 401 challenge and does not call Cloud; on any other method Cloud
@@ -475,7 +532,7 @@ A refused request answers HTTP
 `429` with `Retry-After` set to the seconds left in the current window
 (at least 1; the Durable Object returns it), the usual CORS headers for an
 allowed `Origin`, and a JSON-RPC error. The caller limit's `429` answers the
-refused `tools/call`'s `id`, as below; the address limit's answers `id`
+refused message's `id` (a `tools/call`'s, as below, or a `resources/read`'s); the address limit's answers `id`
 `null`, since it refuses before the body is read:
 
 ```json
@@ -492,11 +549,11 @@ refused `tools/call`'s `id`, as below; the address limit's answers `id`
       "numericCode": "1010",
       "severity": "warning",
       "shortDescription": "Too many requests: the gateway's rate limit refused this one.",
-      "longDescription": "The gateway limits how many tool calls one token can make, and how many requests one network address can send, in a minute, so a runaway client cannot flood Blowhorn Cloud or the activity feed. This request was over a limit, so nothing was sent to Cloud and nothing was recorded in your activity. The Retry-After header says how many seconds to wait.",
+      "longDescription": "The gateway limits how many tool calls and resource reads one token can make, and how many requests one network address can send, in a minute, so a runaway client cannot flood Blowhorn Cloud or the activity feed. This request was over a limit, so nothing was sent to Cloud and nothing was recorded in your activity. The Retry-After header says how many seconds to wait.",
       "probableCauses": [
         {
           "id": "too-many-calls",
-          "description": "This token made more tool calls than the per-minute limit allows, often an agent calling a tool in a loop.",
+          "description": "This token made more tool calls and resource reads than the per-minute limit allows, often an agent calling a tool in a loop.",
           "remediations": [
             { "id": "wait-retry-after", "description": "Wait the number of seconds in the Retry-After header, then send the call again." },
             { "id": "batch-calls", "description": "Send fewer, larger calls: for example, ask for bigger pages instead of many small ones." }
@@ -524,8 +581,9 @@ against the vendored ErrorDefinition construct. `-32029` is in JSON-RPC's
 server-error range and echoes HTTP 429. A refused request is never sent to
 Cloud. It logs one line,
 `{"outcome":"rate_limited","limit":"address"}`, or for the caller limit
-`"limit":"caller"` with `"caller"` set to the first 8 hex characters of the
-token's hash, never the token or the whole hash.
+`"limit":"caller"` with `"method"` (`tools/call` or `resources/read`) and
+`"caller"` set to the first 8 hex characters of the token's hash, never the
+token or the whole hash.
 
 The limiter fails closed. The simple bindings used to fail open, which is
 how a limiter that never enforces got to production; this one does not. If
@@ -634,13 +692,13 @@ which resolves `cloudflare:workers` to the DurableObject stub in
 | `test/openai-challenge.test.js` | The OpenAI apps challenge: the secret as `text/plain`, `404` when unset or blank, `HEAD` with no body, `405` on `POST`, no Cloud call |
 | `test/proxy.test.js` | Cloud's challenge and metadata relayed verbatim, header filtering both ways, body fidelity, redirects, streaming, size bounds, 502 and 504 |
 | `test/oauth-contract.test.js` | The official MCP SDK OAuth client through the Worker, at `/mcp` and at the root: 401, discovery, registration, code with S256 and the `resource` of the URL opened, token, `tools/list`, `tools/call`; a token for one path's resource refused on the other |
-| `test/ratelimit.test.js` | Both Durable Object limits, their config and README tables, the fail-closed paths |
+| `test/ratelimit.test.js` | Both Durable Object limits, their config and README tables, the fail-closed paths; `tools/call` and `resources/read` spending one caller budget (single, cased any way, or hidden behind a second `method` key; a batch carrying either refused uncounted); the list methods and `prompts/get` free |
 | `test/errors.test.js`, `test/vendor.test.js` | The error registry with its tombstones, and the vendored schema pin |
 | `test/check-cloud-version.test.js` | Version shapes: `production-vX.Y.Z` and `X.Y.Z`; `staging-N`, `N` and `staging-latest` (newer than every numbered staging build, never accepted as a minimum); anything else is unreadable and fails closed |
 | `test/require-node.test.js` | The deploy's Node check |
 | `test/connections-summary.test.js` | The `getConnections` page contract run against fixture pages: an unfiltered and a filtered summary sum to `totalCount`, the empty match (the blowhorn-mcp#70 shape, `totalCount` 0 with a positive summary) is rejected and zeros or no summary accepted, a partial page still sums to `totalCount`, status and type filters follow the same rule |
 | `test/landing.test.js` | What counts as a browser navigation, that the inlined logo is `assets/blowhorn-logo.svg`, and the page's escaping |
-| `test/smoke-hosted.test.js` | The logic of `scripts/smoke-hosted.js` against a local mock server: both metadata documents' schema and `resource`, the 401 challenge and the browser landing page on `/` and `/mcp`, the root sign-in and its catalog checks, registration `201`, skip and exit 0 without tokens, exit 1 on a failed check, the test account's PKCE sign-in (skip without it, skip at `/verification` or a page that needs a browser, the code exchanged and the SDK checks run), the exact tool list at each floor, the scopes registered, requested and consented to (read scopes advertised, not advertised, or absent; consent for another set refused), a read refused for a requested or unadvertised scope failing, the write-scope refusals, the media quota, the `getConnections` summary checks (a correct page passes, the blowhorn-mcp#70 shape is a named skip, an unfiltered mismatch fails), the no-Drive create and the optional upload, no secret in the output |
+| `test/smoke-hosted.test.js` | The logic of `scripts/smoke-hosted.js` against a local mock server: both metadata documents' schema and `resource`, the 401 challenge and the browser landing page on `/` and `/mcp`, the root sign-in and its catalog checks, registration `201`, skip and exit 0 without tokens, exit 1 on a failed check, the test account's PKCE sign-in (skip without it, skip at `/verification` or a page that needs a browser, the code exchanged and the SDK checks run), the exact tool list at each floor (read to its last page), tool titles and annotations, resources and prompts (feature detected: a Cloud without them a named skip, a served one that is wrong a failure), the scopes registered, requested and consented to (read scopes advertised, not advertised, or absent; consent for another set refused), a read refused for a requested or unadvertised scope failing, the write-scope refusals, the media quota, the `getConnections` summary checks (a correct page passes, the blowhorn-mcp#70 shape is a named skip, an unfiltered mismatch fails), the no-Drive create and the optional upload, no secret in the output |
 | `scripts/smoke-hosted.js` | **Opt-in live smoke against the deployed origin**, not a fake-upstream contract test and not run by `make hosted-check` or CI. See [Post-release smoke](#post-release-smoke) |
 
 **`test/oauth-contract.test.js` is a fake-upstream contract test.** Its Cloud is
@@ -806,7 +864,9 @@ any failure:
 | `mcp-get-401-root`, `mcp-post-401-root` | `GET /` and `POST /` `initialize` with no token: `401` and a Bearer challenge with `resource_metadata="<base>/.well-known/oauth-protected-resource"` |
 | `mcp-get-landing`, `mcp-get-landing-root` | `GET /mcp` and `GET /` with a browser `Accept` (`text/html`) and no `Authorization`: `200` HTML with the landing page headers, the logo, the deployment origin as the connector URL, the docs, site and GitHub links, and no script of the Worker's own (a Cloudflare Insights beacon the zone may append is ignored); the page is marked staging exactly when the origin is the staging origin |
 | `dcr`, `dcr-cleanup` | Registration of a public native client with a loopback redirect and the `scope` the test account will ask for ([Test account sign-in](#test-account-sign-in)): `201`, a `client_id`, `token_endpoint_auth_method` `none`, no `client_secret`, and a registered `scope`, when the answer names one, that holds every scope asked for; then an RFC 7592 delete if the answer offers one |
-| `mcp-token-*` | With a token: the official SDK client's `initialize` negotiates `2025-11-25`, `tools/list` is exactly the set `schemas/hosted-mcp-tools.json` names for the live Cloud version (read from Cloud's `/api/system/version`, never assumed; no "at least" and no ignored extras), and one read `tools/call` succeeds. A read refused with `403 insufficient_scope` fails, naming the tool and its contract scope ("this token does not hold it" for a supplied token), and a refusal whose challenge names first a scope other than the contract's fails naming both. A live version gets the highest floor in [Tool floors](#tool-floors) it meets, and a tool a lower floor does not list is an extra there and fails. Staging reports `staging-latest` while it tracks its moving head; that is newer than every numbered build, so it must list the highest floor's set. A missing or extra tool fails, and so does a Cloud version that cannot be fetched or parsed. At a floor, `getPlatformSessions` and the write tools must take `organizationId` |
+| `mcp-token-*` | With a token: the official SDK client's `initialize` negotiates `2025-11-25`, `tools/list` (every page, following `nextCursor`; a cursor that repeats, or more than 20 pages, fails) is exactly the set `schemas/hosted-mcp-tools.json` names for the live Cloud version (read from Cloud's `/api/system/version`, never assumed; no "at least" and no ignored extras), and one read `tools/call` succeeds. A read refused with `403 insufficient_scope` fails, naming the tool and its contract scope ("this token does not hold it" for a supplied token), and a refusal whose challenge names first a scope other than the contract's fails naming both. A live version gets the highest floor in [Tool floors](#tool-floors) it meets, and a tool a lower floor does not list is an extra there and fails. Staging reports `staging-latest` while it tracks its moving head; that is newer than every numbered build, so it must list the highest floor's set. A missing or extra tool fails, and so does a Cloud version that cannot be fetched or parsed. At a floor, `getPlatformSessions` and the write tools must take `organizationId` |
+| `*-tool-annotations` | Once any tool carries a `title` or `annotations` (layer5io/meshery-cloud#6606), every tool must carry a non-empty `title` and an `annotations` object, a read in `schemas/hosted-mcp-tools.json` must say `readOnlyHint: true`, and a write must not. A Cloud that serves neither is a named skip citing that change |
+| `*-resources`, `*-prompts` | Feature detected from `initialize`'s capabilities: a Cloud that does not advertise `resources` or `prompts` is a named skip citing layer5io/meshery-cloud#6606, never a failure, so a production Cloud before it still passes. Advertised, `resources/list` (every page) must list at least one resource and `resources/templates/list` must answer; `prompts/list` (every page) must list at least one prompt, and `prompts/get` of the first prompt with no required argument must answer at least one message. No resource is read: a `resources/read` spends the caller's rate limit and needs `account:read`, which the smoke does not ask for. Not run on the root token (`user-token-root-*`) |
 | `*-media-quota` | At the media floor, `getMediaAssetQuota` answers `200` with `driveConnections` as an array (empty, never null, when the caller has no Drive connection). The count is printed, never the connections. An empty array is the no-Drive signal that the next two checks read |
 | `*-connections-summary`, `*-connections-summary-kind`, `*-connections-summary-status`, `*-connections-summary-type` | `getConnections` pages (blowhorn-mcp#70), each valid against `schemas/get-connections-page.schema.json` and `scripts/connections-summary.js`: `statusSummary`, when present, sums to `totalCount`, because it is counted over the same filtered set as `connections` and `totalCount`, not the current page and not the unfiltered connections. The first check calls with no filter and `pageSize` 50; the others add `kind` `["youtube"]` (the issue's reproduction), a `status` and a `type` the unfiltered list does not use (an unused enum value when the input lists its values, else a clearly absent one). A filter the tool's `inputSchema` does not list is a named skip and is never sent. An unfiltered summary that does not sum to `totalCount`, a page that breaks the schema, and an `isError` result fail. A **filtered** call that matched nothing, or whose summary equals the unfiltered one, yet reports a positive summary is the known Cloud defect (its summary still counts every kind): a named skip that cites blowhorn-mcp#70, never a failure, so it cannot block an unrelated release; the expected answer is zeros or an omitted summary. Cloud's `getConnectionsStatusSummary` has to take the same kind, status and type predicates as the list. Without `SMOKE_HOSTED_ORGANIZATION_ID` they skip. Only counts are printed, never a connection |
 | `user-login`, `user-consent`, `user-authorize`, `user-token` | With the test account and no MCP token: an authorization code + PKCE (S256) grant for the client `dcr` registered, with no browser (see [Test account sign-in](#test-account-sign-in)). Sign-in sets a session cookie, consent is accepted, the code arrives on `http://127.0.0.1:8976/oauth/callback` with the `state` sent, and the `token_endpoint` answers `200` with a Bearer `access_token` (if it is a JWT, its `aud` includes `<base>/mcp`) |

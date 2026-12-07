@@ -16,8 +16,8 @@
  *
  * index.js checks the address limit on every MCP request but a preflight,
  * before anything else, and the caller limit once the token and the body
- * parse, before any Cloud call, counting one for a tools/call message and
- * nothing for any other. A refused request answers 429 with Retry-After
+ * parse, before any Cloud call, counting one for a tools/call or a
+ * resources/read message and nothing for any other. A refused request answers 429 with Retry-After
  * (seconds left in the window) and blowhorn-mcp-1010 from errors/mcp.json,
  * and is neither sent to Cloud nor recorded as an event.
  *

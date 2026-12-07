@@ -231,10 +231,14 @@ test("a 409 with a different code, and a 400 or 200 without the code, pass throu
 });
 
 test("a code-shaped answer to anything but a tools/call is not turned into a tool result", async (t) => {
+  // resources/read included: Cloud answers a missing organization inside the resource (HTTP 200),
+  // and a tool error is not a resources/read result (layer5io/meshery-cloud#6606).
   const others = [
     { jsonrpc: "2.0", id: 1, method: "tools/list" },
     { jsonrpc: "2.0", id: 2, method: "initialize", params: {} },
     { jsonrpc: "2.0", method: "notifications/initialized" },
+    { jsonrpc: "2.0", id: 3, method: "resources/read", params: { uri: "cloud://account/context" } },
+    { jsonrpc: "2.0", id: 4, method: "prompts/get", params: { name: "draft-posts" } },
   ];
   for (const status of [401, 400, 409]) {
     for (const message of others) {

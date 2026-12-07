@@ -19,7 +19,11 @@
  * registration, and, only when a token or the test account is in the
  * environment, the signed-in MCP path through the official SDK client,
  * including the getConnections statusSummary contract (blowhorn-mcp#70,
- * scripts/connections-summary.js). With the test account (and no MCP token)
+ * scripts/connections-summary.js), and, when Cloud serves them, tool titles
+ * and annotations held to the tool contract, resources/list and
+ * resources/templates/list, and prompts/list and prompts/get (feature
+ * detected from initialize's capabilities: a Cloud without them is a named
+ * skip, never a failure). With the test account (and no MCP token)
  * it signs in headlessly with authorization code + PKCE for the registered
  * client, catching the code on the loopback redirect, once for the /mcp
  * resource (the full signed-in checks on /mcp) and once for the root
@@ -53,7 +57,7 @@ import { DOCS_URL, LANDING_HEADERS, LOGO_SVG, REPO_URL, SITE_URL } from "../src/
 import { AUTHORIZATION_SERVER, PUBLIC_ORIGIN, metadataPath, protectedResourceMetadata } from "../src/metadata.js";
 import { defaultUrl } from "./check-cloud-version.js";
 import { checkConnectionsPage, judgeFilteredPage } from "./connections-summary.js";
-import { BELOW_FLOOR_OPTIONAL, BELOW_FLOOR_REQUIRED, MEDIA_COMPLETE_TOOL, MEDIA_CREATE_TOOL, MEDIA_QUOTA_TOOL, MEDIA_WRITE_SCOPES, WRITE_SCOPES, WRITE_TOOLS, describeWithoutScope, expectedToolsForCloudVersion, floorVersionRequiring, scopeOf } from "./hosted-tools.js";
+import { BELOW_FLOOR_OPTIONAL, BELOW_FLOOR_REQUIRED, MEDIA_COMPLETE_TOOL, MEDIA_CREATE_TOOL, MEDIA_QUOTA_TOOL, MEDIA_WRITE_SCOPES, TOOL_SCOPES, WRITE_SCOPES, WRITE_TOOLS, describeWithoutScope, expectedToolsForCloudVersion, floorVersionRequiring, scopeOf } from "./hosted-tools.js";
 
 const HOSTED = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const PRM_SCHEMA = JSON.parse(readFileSync(path.join(HOSTED, "schemas", "protected-resource.schema.json"), "utf8"));
@@ -1457,9 +1461,130 @@ async function checkMediaUpload(ctx, label, client, tools, quota) {
   }
 }
 
+/** The Cloud change that serves resources, prompts, tool titles and annotations; a skip names it while the live Cloud lacks them. */
+export const SURFACE_CHANGE = "layer5io/meshery-cloud#6606";
+/** At most this many pages of one list method are followed, so a cursor that never ends cannot hang the smoke. */
+export const MAX_LIST_PAGES = 20;
+
+/**
+ * Every entry of a paged MCP list method: `page(cursor)` is one SDK list call, `key` the array in its
+ * result. Follows nextCursor (MCP pagination) until there is none. Throws when a page has no `key`
+ * array, a cursor repeats, or there are more than MAX_LIST_PAGES pages.
+ */
+export async function listAll(page, key) {
+  const items = [];
+  const seen = new Set();
+  let cursor;
+  for (let n = 0; n < MAX_LIST_PAGES; n++) {
+    const result = await page(cursor === undefined ? undefined : { cursor });
+    if (!Array.isArray(result?.[key])) throw new Error(`a page has no ${key} array`);
+    items.push(...result[key]);
+    cursor = result.nextCursor;
+    if (cursor === undefined || cursor === null || cursor === "") return items;
+    if (seen.has(cursor)) throw new Error(`nextCursor ${JSON.stringify(cursor)} repeats`);
+    seen.add(cursor);
+  }
+  throw new Error(`more than ${MAX_LIST_PAGES} pages`);
+}
+
+/**
+ * Tool titles and annotations, judged once Cloud serves them: `{ skip }` when no tool carries a title
+ * or annotations (a Cloud before SURFACE_CHANGE), else `{ problems, detail }`. Once served, every tool
+ * must carry a non-empty `title` and an `annotations` object, a read in the tool contract must say
+ * `readOnlyHint: true`, and a write must not. A tool the contract does not name is the tools-list
+ * check's to report, so only its title and annotations are required here.
+ */
+export function judgeToolAnnotations(tools) {
+  const hasTitle = (t) => typeof t.title === "string" && t.title.trim() !== "";
+  const hasAnnotations = (t) => t.annotations !== null && typeof t.annotations === "object" && !Array.isArray(t.annotations);
+  if (!tools.some((t) => hasTitle(t) || hasAnnotations(t))) {
+    return { skip: `no tool carries a title or annotations: this Cloud does not serve them yet (${SURFACE_CHANGE})` };
+  }
+  const names = (pick) => tools.filter(pick).map((t) => t.name);
+  const noTitle = names((t) => !hasTitle(t));
+  const noAnnotations = names((t) => !hasAnnotations(t));
+  const known = (t) => TOOL_SCOPES[t.name] !== undefined && hasAnnotations(t);
+  const readNotMarked = names((t) => known(t) && !WRITE_TOOLS.includes(t.name) && t.annotations.readOnlyHint !== true);
+  const writeMarkedRead = names((t) => known(t) && WRITE_TOOLS.includes(t.name) && t.annotations.readOnlyHint === true);
+  const problems = [
+    noTitle.length && `no title on ${noTitle.join(",")}`,
+    noAnnotations.length && `no annotations on ${noAnnotations.join(",")}`,
+    readNotMarked.length && `readOnlyHint is not true on the read${readNotMarked.length === 1 ? "" : "s"} ${readNotMarked.join(",")}`,
+    writeMarkedRead.length && `readOnlyHint is true on the write${writeMarkedRead.length === 1 ? "" : "s"} ${writeMarkedRead.join(",")}`,
+  ].filter(Boolean);
+  return { problems, detail: `${tools.length} tools, each with a title and annotations; reads readOnlyHint true, writes not` };
+}
+
+/** `${label}-tool-annotations`: judgeToolAnnotations on the tools/list answer. */
+function checkToolAnnotations(ctx, label, tools, at) {
+  const name = `${label}-tool-annotations`;
+  const judged = judgeToolAnnotations(tools);
+  if (judged.skip) return ctx.report.skip(name, `tools/list${at}: ${judged.skip}`);
+  if (judged.problems.length) return ctx.report.fail(name, `tools/list${at}: ${judged.problems.join("; ")}`);
+  ctx.report.pass(name, `tools/list${at}: ${judged.detail}`);
+}
+
+/**
+ * `${label}-resources` and `${label}-prompts`: feature detected from the capabilities initialize
+ * returned. A capability Cloud does not advertise is a named skip (a Cloud before SURFACE_CHANGE, as
+ * production may still be). An advertised one must answer: resources/list (every page) with at least
+ * one resource and resources/templates/list; prompts/list (every page) with at least one prompt, and
+ * prompts/get of the first prompt that needs no argument, with at least one message. No resource is
+ * read: a resources/read runs Cloud's API for the caller, spends its rate limit, and needs a scope
+ * the smoke does not ask for.
+ */
+async function checkResourcesAndPrompts(ctx, label, client, at) {
+  const { report } = ctx;
+  const capabilities = client.getServerCapabilities() ?? {};
+  const resources = `${label}-resources`;
+  if (!capabilities.resources) {
+    report.skip(resources, `initialize${at} advertises no resources capability: this Cloud does not serve resources yet (${SURFACE_CHANGE})`);
+  } else {
+    try {
+      const listed = await listAll((params) => client.listResources(params), "resources");
+      const templates = await listAll((params) => client.listResourceTemplates(params), "resourceTemplates");
+      const detail = `resources/list${at} 200 uris=${listed.map((r) => r.uri).join(",") || "(none)"}; resources/templates/list 200 templates=${templates.map((r) => r.uriTemplate).join(",") || "(none)"}`;
+      if (!listed.length) report.fail(resources, `${detail} (the resources capability is advertised but no resource is listed)`);
+      else report.pass(resources, detail);
+    } catch (err) {
+      report.fail(resources, `the resources capability is advertised but a list method failed${at}: ${err?.message ?? err}`);
+    }
+  }
+  const prompts = `${label}-prompts`;
+  if (!capabilities.prompts) {
+    report.skip(prompts, `initialize${at} advertises no prompts capability: this Cloud does not serve prompts yet (${SURFACE_CHANGE})`);
+    return;
+  }
+  let listed;
+  try {
+    listed = await listAll((params) => client.listPrompts(params), "prompts");
+  } catch (err) {
+    report.fail(prompts, `the prompts capability is advertised but prompts/list failed${at}: ${err?.message ?? err}`);
+    return;
+  }
+  const detail = `prompts/list${at} 200 prompts=${listed.map((p) => p.name).join(",") || "(none)"}`;
+  if (!listed.length) {
+    report.fail(prompts, `${detail} (the prompts capability is advertised but no prompt is listed)`);
+    return;
+  }
+  const bare = listed.find((p) => !(p.arguments ?? []).some((a) => a.required));
+  if (!bare) {
+    report.pass(prompts, `${detail}; every prompt needs an argument, so none is fetched`);
+    return;
+  }
+  try {
+    const got = await client.getPrompt({ name: bare.name });
+    if (!got.messages?.length) report.fail(prompts, `${detail}; prompts/get ${bare.name} answered no messages`);
+    else report.pass(prompts, `${detail}; prompts/get ${bare.name} 200 messages=${got.messages.length}`);
+  } catch (err) {
+    report.fail(prompts, `${detail}; prompts/get ${bare.name} failed: ${err?.message ?? err}`);
+  }
+}
+
 /**
  * initialize, tools/list and one read tools/call through the official SDK client with a static Bearer header.
- * tools/list must equal the exact set for the live Cloud version. `withoutWriteScope` says the token was
+ * tools/list (every page) must equal the exact set for the live Cloud version. Then, feature detected,
+ * the tools' titles and annotations, resources and prompts (checkToolAnnotations, checkResourcesAndPrompts). `withoutWriteScope` says the token was
  * minted without any write scope, so every write tool is also called and must be refused. `scope` is the
  * scope string the authorization server granted, when known: a token minted without write scopes whose
  * granted scope names one fails, and its write tools are not called. `writeToken` declares a token supplied
@@ -1505,7 +1630,8 @@ export async function checkSignedIn(ctx, label, token, { withoutWriteScope = fal
 
     let tools;
     try {
-      ({ tools } = await client.listTools());
+      // Every page: Cloud pages tools/list by cursor, so one page could miss tools.
+      tools = await listAll((params) => client.listTools(params), "tools");
     } catch (err) {
       report.fail(`${label}-tools-list`, `tools/list${at} failed: ${err?.message ?? err}`);
       return;
@@ -1528,6 +1654,9 @@ export async function checkSignedIn(ctx, label, token, { withoutWriteScope = fal
     if (why.length) report.fail(`${label}-tools-list`, `${detail} (${why.join("; ")}; Cloud ${ctx.cloud.kind} ${expected.version})`);
     else report.pass(`${label}-tools-list`, `${detail} (Cloud ${ctx.cloud.kind} ${expected.version})`);
     if (catalogOnly) return;
+
+    checkToolAnnotations(ctx, label, tools, at);
+    await checkResourcesAndPrompts(ctx, label, client, at);
 
     const overGranted = withoutWriteScope ? WRITE_SCOPES.filter((s) => hasScope(scope, s)) : [];
     const writeTools = WRITE_TOOLS.filter((n) => expected.required.includes(n));

@@ -33,6 +33,8 @@ const auth = { Authorization: `Bearer ${TOKEN}`, "CF-Connecting-IP": IP };
 const DEFINITION = errorDefinitionSchema();
 const DATA = errorDefinitionValidator(DEFINITION);
 const CALL = ["tools/call", { name: "getEvents", arguments: {} }];
+/** A resources/read: Cloud runs its routes for the caller in-process, so it counts like a tools/call. */
+const READ = ["resources/read", { uri: "cloud://account/context" }];
 
 /**
  * A fake RATE_LIMITER namespace. `address` and `caller` are the `success`
@@ -176,7 +178,7 @@ async function assertRefused(res, name, id = name === "caller" ? 1 : null, retry
 function readmeLimits() {
   const readme = fs.readFileSync(path.join(HOSTED, "README.md"), "utf8");
   const section = readme.slice(readme.indexOf("\n## Rate limits\n"), readme.indexOf("\n## ", readme.indexOf("\n## Rate limits\n") + 1));
-  const rows = [...section.matchAll(/^\|[^|\n]*\| `(address|caller)` \|[^|\n]*\| (\d+) (?:requests|tool calls) per (\d+) s \|/gm)];
+  const rows = [...section.matchAll(/^\|[^|\n]*\| `(address|caller)` \|[^|\n]*\| (\d+) (?:requests|calls) per (\d+) s \|/gm)];
   return Object.fromEntries(rows.map(([, name, limit, period]) => [name, { limit: Number(limit), period: Number(period) }]));
 }
 
@@ -226,12 +228,17 @@ test("under both limits a session runs as usual, keyed by the address and the to
   t.after(() => c.close());
   await c.listTools();
   assert.ok(!(await c.callTool({ name: "getEvents", arguments: {} })).isError);
-  assert.ok(calls.length >= 4, "every request that passed both limits went to Cloud");
-  // Every /mcp request counts for its address; only the one tools/call for the caller.
+  await c.listResources();
+  await c.listResourceTemplates();
+  assert.strictEqual((await c.readResource({ uri: "cloud://account/context" })).contents[0].uri, "cloud://account/context");
+  await c.listPrompts();
+  assert.strictEqual((await c.getPrompt({ name: "draft-posts" })).messages.length, 1);
+  assert.ok(calls.length >= 9, "every request that passed both limits went to Cloud");
+  // Every /mcp request counts for its address; only the tools/call and the resources/read for the caller.
   assert.strictEqual(env.keys.address.length, methods.length);
   assert.deepStrictEqual(new Set(env.keys.address), new Set([IP]));
-  assert.ok(methods.filter((m) => m === "POST").length >= 4, "initialize, initialized, tools/list and tools/call");
-  assert.deepStrictEqual(env.keys.caller, [HASH]);
+  assert.ok(methods.filter((m) => m === "POST").length >= 9, "initialize, initialized, tools/list, tools/call, the three resource methods and the two prompt methods");
+  assert.deepStrictEqual(env.keys.caller, [HASH, HASH]);
   assert.match(HASH, /^[0-9a-f]{64}$/);
   assert.ok(!env.keys.caller.some((k) => k.includes(TOKEN)));
   assert.ok(!JSON.stringify(env.keys).includes(TOKEN));
@@ -273,7 +280,7 @@ test("over the caller limit a tools/call is 429 with the caller's cause: no Clou
   const env = envWith({ caller: false });
   await assertRefused(await worker.fetch(rpc(...CALL), env, {}), "caller");
   assert.strictEqual(calls.length, 0);
-  assert.deepStrictEqual(logs, [{ outcome: "rate_limited", limit: "caller", caller: HASH.slice(0, 8) }]);
+  assert.deepStrictEqual(logs, [{ outcome: "rate_limited", limit: "caller", method: "tools/call", caller: HASH.slice(0, 8) }]);
   const text = JSON.stringify(logs);
   assert.ok(!text.includes(TOKEN) && !text.includes(HASH));
 });
@@ -297,12 +304,22 @@ test("an address 429 answers id null, since the body is not read yet", async (t)
   await assertRefused(res, "address", null);
 });
 
-test("initialize, notifications, tools/list and ping never count toward the caller limit, even over it", async (t) => {
+test("initialize, notifications, the list methods, prompts/get and ping never count toward the caller limit, even over it", async (t) => {
   mockCloudOk(t);
   const logs = captureLogs(t);
   const env = envWith({ caller: false });
   const notification = post(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }));
-  for (const [request, status] of [[rpc("initialize", INIT), 200], [notification, 202], [rpc("tools/list"), 200], [rpc("ping"), 200]]) {
+  const free = [
+    [rpc("initialize", INIT), 200],
+    [notification, 202],
+    [rpc("tools/list"), 200],
+    [rpc("resources/list"), 200],
+    [rpc("resources/templates/list"), 200],
+    [rpc("prompts/list"), 200],
+    [rpc("prompts/get", { name: "draft-posts" }), 200],
+    [rpc("ping"), 200],
+  ];
+  for (const [request, status] of free) {
     assert.strictEqual((await worker.fetch(request, env, {})).status, status);
   }
   assert.strictEqual(env.keys.caller.length, 0);
@@ -327,6 +344,54 @@ test("a tools/call counts once, and a batch of tools/call messages is refused as
   assert.strictEqual(calls.length, cloudCalls, "nor reached Cloud");
   assert.strictEqual((await worker.fetch(rpc(...CALL), env, {})).status, 200);
   assert.strictEqual(env.keys.caller.length, 2);
+});
+
+test("over the caller limit a resources/read is 429 with the caller's cause and its own id: no Cloud call, logged with its method", async (t) => {
+  const calls = mockCloud(t);
+  const logs = captureLogs(t);
+  const env = envWith({ caller: false });
+  const [method, params] = READ;
+  for (const [id, expected] of [["read-3", "read-3"], [7, 7], [undefined, null]]) {
+    await assertRefused(await worker.fetch(post(JSON.stringify({ jsonrpc: "2.0", id, method, params })), env, {}), "caller", expected);
+  }
+  assert.strictEqual(env.keys.caller.length, 3);
+  assert.deepStrictEqual(new Set(env.keys.caller), new Set([HASH]));
+  assert.strictEqual(calls.length, 0);
+  assert.deepStrictEqual(logs, Array(3).fill({ outcome: "rate_limited", limit: "caller", method: "resources/read", caller: HASH.slice(0, 8) }));
+});
+
+test("tools/call and resources/read spend one caller budget: a burst of either passes up to the limit, then both are refused", async (t) => {
+  const calls = mockCloudOk(t);
+  captureLogs(t);
+  const env = envWith({ caller: (n) => n <= 3 });
+  const statuses = [];
+  for (const message of [READ, CALL, READ, CALL, READ]) statuses.push((await worker.fetch(rpc(...message), env, {})).status);
+  assert.deepStrictEqual(statuses, [200, 200, 200, 429, 429]);
+  assert.strictEqual(env.keys.caller.length, 5);
+  assert.strictEqual(calls.length, 3, "only the allowed three reached Cloud");
+  assert.strictEqual((await worker.fetch(rpc("resources/list"), env, {})).status, 200, "a list method is still free over the limit");
+  assert.strictEqual(env.keys.caller.length, 5);
+});
+
+test("a batch carrying a resources/read is refused as a batch without counting and never reaches Cloud", async (t) => {
+  const calls = mockCloudOk(t);
+  captureLogs(t);
+  const env = envWith();
+  const [method, params] = READ;
+  const batches = [
+    [{ jsonrpc: "2.0", id: 1, method, params }],
+    Array.from({ length: 61 }, (_, i) => ({ jsonrpc: "2.0", id: i + 1, method, params })),
+    [{ jsonrpc: "2.0", id: 1, method: "ping" }, { jsonrpc: "2.0", id: 2, method, params }, { jsonrpc: "2.0", id: 3, method: CALL[0], params: CALL[1] }],
+  ];
+  for (const batch of batches) {
+    const res = await worker.fetch(post(JSON.stringify(batch)), env, {});
+    assert.strictEqual(res.status, 400);
+    const { error } = await res.json();
+    assert.strictEqual(error.code, -32600);
+    assert.match(error.message, /batch/i);
+  }
+  assert.strictEqual(env.keys.caller.length, 0, "no batch spent the caller's calls");
+  assert.strictEqual(calls.length, 0, "nor reached Cloud");
 });
 
 test("a body that does not parse is not counted and gets the gateway's usual parse error", async (t) => {
@@ -468,6 +533,22 @@ test("a tools/call counts however its method key is spelled, so no decoder's len
     await assertRefused(res, "caller");
   }
   assert.strictEqual(env.keys.caller.length, 3);
+});
+
+test("a resources/read counts however its method or id key is spelled, and a second method key cannot hide it", async (t) => {
+  mockCloudOk(t);
+  captureLogs(t);
+  const env = envWith({ caller: false });
+  const [method, params] = READ;
+  const messages = [
+    { jsonrpc: "2.0", id: 1, METHOD: method, params },
+    { jsonrpc: "2.0", ID: 1, Method: method, params },
+    // Whichever of two spellings a lenient decoder keeps, a counted one is counted.
+    { jsonrpc: "2.0", id: 1, method: "ping", Method: method, params },
+    { jsonrpc: "2.0", id: 1, Method: method, method: "ping", params },
+  ];
+  for (const message of messages) await assertRefused(await worker.fetch(post(JSON.stringify(message)), env, {}), "caller");
+  assert.strictEqual(env.keys.caller.length, messages.length);
 });
 
 test("a request without a Bearer token spends no caller limit, and Cloud answers its challenge", async (t) => {

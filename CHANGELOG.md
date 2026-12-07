@@ -5,6 +5,34 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Hosted gateway: a `resources/read` now spends the per-caller rate limit
+  (60 a minute per token), sharing one budget with `tools/call`, because
+  Cloud runs its own API routes for the caller to answer it
+  (`cloud://account/context`, layer5io/meshery-cloud#6606). The list
+  methods, `prompts/get`, `initialize` and `ping` stay free. A batch
+  carrying either is still refused uncounted, the `method` key still counts
+  however it is cased (and when any of two spellings names a counted
+  method), and the caller `429` answers the refused message's `id` read the
+  same way. Its log line now names the `method`. `resources/read` is not
+  mapped to a tool error: Cloud answers a missing organization inside the
+  resource. blowhorn-mcp-1010's descriptions say "tool calls and resource
+  reads".
+- Hosted docs: `hosted/README.md` describes what Cloud now serves through
+  the gateway unchanged: tool titles, annotations, output schemas and
+  cursor paging, structured tool errors (`code`, `message`, `httpStatus`,
+  `errorCode`, `retryAfterSeconds`, `retryAt`, `remedy`), the
+  `cloud://account/context` resource and the `draft-posts` and
+  `weekly-results` prompts. Cloud contract items 6 and 7 name the new
+  methods and the parity rule for counting them.
+- Hosted smoke: `tools/list` is read to its last page (following
+  `nextCursor`, at most 20 pages). New feature-detected checks
+  `*-tool-annotations`, `*-resources` and `*-prompts`: a Cloud that does
+  not serve titles and annotations, or does not advertise the `resources`
+  or `prompts` capability, is a named skip citing
+  layer5io/meshery-cloud#6606; once served, every tool needs a title and
+  annotations with `readOnlyHint` true on reads and not on writes,
+  `resources/list` and `prompts/list` must list something, and a prompt with
+  no required argument must answer.
 - Hosted gateway: Cloud's `403` `insufficient_scope` step-up challenge, which
   every tool can now answer (layer5io/meshery-cloud#6604 gates reads by
   scope), gets the same `resource_metadata` rewrite as a `401`: it names

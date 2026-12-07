@@ -117,12 +117,28 @@ export function fakeCloud({ legacyTokens = [], leaky = false, sse = false } = {}
     const { id, method, params } = message;
     const result = (value) => json(200, { jsonrpc: "2.0", id, result: value }, { "Mcp-Session-Id": "session-from-cloud" });
     if (method === "initialize") {
-      return result({ protocolVersion: params?.protocolVersion ?? "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "fake-cloud-mcp", version: "1" } });
+      return result({
+        protocolVersion: params?.protocolVersion ?? "2025-06-18",
+        capabilities: { tools: {}, resources: { listChanged: false, subscribe: false }, prompts: { listChanged: false } },
+        serverInfo: { name: "fake-cloud-mcp", version: "1" },
+      });
     }
     if (method === "tools/list") {
       return result({ tools: [{ name: "getEvents", description: "Events.", inputSchema: { type: "object", properties: {} } }] });
     }
     if (method === "tools/call") return result({ content: [{ type: "text", text: JSON.stringify({ tool: params?.name, arguments: params?.arguments ?? {} }) }] });
+    // Cloud's resources and prompts (layer5io/meshery-cloud#6606), reduced to their shapes.
+    if (method === "resources/list") {
+      return result({ resources: [{ uri: "cloud://account/context", name: "account-context", title: "Account context", description: "The account.", mimeType: "application/json" }] });
+    }
+    if (method === "resources/templates/list") {
+      return result({ resourceTemplates: [{ uriTemplate: "cloud://account/context{?organizationId}", name: "account-context-in-organization", title: "Account context in an organization", description: "The account in one organization.", mimeType: "application/json" }] });
+    }
+    if (method === "resources/read") {
+      return result({ contents: [{ uri: params?.uri, mimeType: "application/json", text: JSON.stringify({ uri: params?.uri }) }] });
+    }
+    if (method === "prompts/list") return result({ prompts: [{ name: "draft-posts", title: "Draft posts", description: "Draft posts." }] });
+    if (method === "prompts/get") return result({ description: "Draft posts.", messages: [{ role: "user", content: { type: "text", text: `prompt ${params?.name}` } }] });
     if (method === "ping") return result({});
     if (typeof method === "string" && method.startsWith("notifications/")) return new Response(null, { status: 202 });
     return json(200, { jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });

@@ -224,11 +224,11 @@
       "numericCode": "1010",
       "severity": "warning",
       "shortDescription": "Too many requests: the gateway's rate limit refused this one.",
-      "longDescription": "The gateway limits how many tool calls one token can make, and how many requests one network address can send, in a minute, so a runaway client cannot flood Blowhorn Cloud or the activity feed. This request was over a limit, so nothing was sent to Cloud and nothing was recorded in your activity. The Retry-After header says how many seconds to wait.",
+      "longDescription": "The gateway limits how many tool calls and resource reads one token can make, and how many requests one network address can send, in a minute, so a runaway client cannot flood Blowhorn Cloud or the activity feed. This request was over a limit, so nothing was sent to Cloud and nothing was recorded in your activity. The Retry-After header says how many seconds to wait.",
       "probableCauses": [
         {
           "id": "too-many-calls",
-          "description": "This token made more tool calls than the per-minute limit allows, often an agent calling a tool in a loop.",
+          "description": "This token made more tool calls and resource reads than the per-minute limit allows, often an agent calling a tool in a loop.",
           "remediations": [
             {"id": "wait-retry-after", "description": "Wait the number of seconds in the Retry-After header, then send the call again."},
             {"id": "batch-calls", "description": "Send fewer, larger calls: for example, ask for bigger pages instead of many small ones."}

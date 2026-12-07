@@ -36,8 +36,8 @@
     //
     // caller: keyed by the hex SHA-256 of the bearer token, never the token.
     // Checked once the token and the body parse, before any Cloud call; only
-    // tools/call messages count, never initialize, tools/list or ping. 60 per
-    // 60 s.
+    // tools/call and resources/read messages count, never initialize, a list
+    // method, prompts/get or ping. 60 per 60 s.
     //
     // address: keyed by CF-Connecting-IP (an IPv6 address by its /64).
     // Checked before anything else on every /mcp and protected resource

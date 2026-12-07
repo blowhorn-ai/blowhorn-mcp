@@ -15,13 +15,13 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { CallToolRequestSchema, GetPromptRequestSchema, ListPromptsRequestSchema, ListResourceTemplatesRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { DEFAULT_BASE } from "../src/proxy.js";
 import { LANDING_HEADERS, landingPage } from "../src/landing.js";
 import { AUTHORIZATION_SERVER, PRM_PATH, PRM_ROOT, PUBLIC_ORIGIN, protectedResourceMetadata } from "../src/metadata.js";
 import { TOOLS_CONTRACT, TOOL_SCOPES, WRITE_SCOPES, WRITE_TOOLS, describeWithoutScope, expectedToolsForCloudVersion, scopeOf } from "../scripts/hosted-tools.js";
 import { toolsContractProblems } from "../scripts/tools-contract.js";
-import { BASE_SCOPES, CLIENT_NAME_PREFIX, ENV_NAMES, EXPECTED_TOOLS, OPTIONAL_TOOLS, READ_TOOLS_CALLED, REDIRECT_URI, STAGING_ACCOUNT_UNPROVISIONED, USER_AGENT, WRONG_AUDIENCE_RESOURCE, run, scopePlan } from "../scripts/smoke-hosted.js";
+import { BASE_SCOPES, CLIENT_NAME_PREFIX, ENV_NAMES, EXPECTED_TOOLS, MAX_LIST_PAGES, OPTIONAL_TOOLS, READ_TOOLS_CALLED, REDIRECT_URI, STAGING_ACCOUNT_UNPROVISIONED, SURFACE_CHANGE, USER_AGENT, WRONG_AUDIENCE_RESOURCE, judgeToolAnnotations, listAll, run, scopePlan } from "../scripts/smoke-hosted.js";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts", "smoke-hosted.js");
 const GOOD = "mcp-user-token-0123456789abcdef";
@@ -133,9 +133,52 @@ function mediaResult(params, options) {
   return undefined;
 }
 
+/**
+ * One page of `items` for a cursor, `size` per page: the cursor is the next offset as a string, as an
+ * opaque server cursor would be. `loop` answers a cursor that never ends (the same one every time).
+ */
+function pageOf(items, key, params, size = Infinity, loop = false) {
+  const offset = Number(params?.cursor ?? 0);
+  const end = Math.min(offset + size, items.length);
+  const next = loop ? "again" : end < items.length ? String(end) : undefined;
+  return { [key]: items.slice(loop ? 0 : offset, loop ? size : end), ...(next ? { nextCursor: next } : {}) };
+}
+
+/** A tool's title and annotations as Cloud serves them from layer5io/meshery-cloud#6606, or as `annotations` breaks them. */
+function annotate(tool, annotations) {
+  const write = WRITE_TOOLS.includes(tool.name);
+  if (annotations === "some" && tool.name !== EXPECTED_TOOLS[0]) return tool;
+  const readOnlyHint = annotations === "wrong-read" && !write ? false : annotations === "wrong-write" && write ? true : !write;
+  return { ...tool, title: `Title of ${tool.name}`, annotations: { readOnlyHint, destructiveHint: false, openWorldHint: false } };
+}
+
+/**
+ * Cloud's MCP answer. `options.surface` serves the protocol surface of layer5io/meshery-cloud#6606:
+ * `resources` and `prompts` advertise and answer those capabilities (`"empty"` lists none, `"broken"`
+ * fails the list), `annotations` gives every tool a title and annotations (`"some"`, `"wrong-read"`,
+ * `"wrong-write"` break them), `pageSize` pages every list and `loop` makes a cursor never end.
+ * `prompts: "arguments"` lists only prompts that need an argument.
+ */
 async function mcpAnswer(req, res, body, tools, options = {}) {
-  const server = new Server({ name: "mock-cloud-mcp", version: "1" }, { capabilities: { tools: {} } });
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: toolDefs(tools) }));
+  const surface = options.surface ?? {};
+  const capabilities = { tools: {}, ...(surface.resources ? { resources: {} } : {}), ...(surface.prompts ? { prompts: {} } : {}) };
+  const server = new Server({ name: "mock-cloud-mcp", version: "1" }, { capabilities });
+  const defs = toolDefs(tools).map((t) => (surface.annotations ? annotate(t, surface.annotations) : t));
+  server.setRequestHandler(ListToolsRequestSchema, async ({ params }) => pageOf(defs, "tools", params, surface.pageSize, surface.loop));
+  if (surface.resources) {
+    const resources = surface.resources === "empty" ? [] : [{ uri: "cloud://account/context", name: "account-context", mimeType: "application/json" }, { uri: "cloud://other", name: "other" }];
+    server.setRequestHandler(ListResourcesRequestSchema, async ({ params }) => {
+      if (surface.resources === "broken") throw new Error("resources down");
+      return pageOf(resources, "resources", params, surface.pageSize);
+    });
+    server.setRequestHandler(ListResourceTemplatesRequestSchema, async ({ params }) => pageOf([{ uriTemplate: "cloud://account/context{?organizationId}", name: "account-context-in-organization" }], "resourceTemplates", params, surface.pageSize));
+  }
+  if (surface.prompts) {
+    const needs = [{ name: "topic", required: true }];
+    const prompts = surface.prompts === "empty" ? [] : [{ name: "draft-posts", arguments: needs }, { name: "weekly-results", arguments: surface.prompts === "arguments" ? needs : [{ name: "week", required: false }] }];
+    server.setRequestHandler(ListPromptsRequestSchema, async ({ params }) => pageOf(prompts, "prompts", params, surface.pageSize));
+    server.setRequestHandler(GetPromptRequestSchema, async ({ params }) => ({ messages: surface.prompts === "silent" ? [] : [{ role: "user", content: { type: "text", text: `prompt ${params.name}` } }] }));
+  }
   const connectionsIsError = (params) => params.name === "getConnections" && options.connectionsIsError;
   const answerFor = (params) => (params.name.includes("MediaAsset") ? mediaResult(params, options) : params.name === "getConnections" ? connectionsResult(params, options) : params);
   server.setRequestHandler(CallToolRequestSchema, async ({ params }) => ({ ...(connectionsIsError(params) ? { isError: true } : {}), content: [{ type: "text", text: JSON.stringify(answerFor(params)) }] }));
@@ -1425,4 +1468,79 @@ test("a test-account token that is granted content:write fails and no write tool
   assert.ok(!("user-token-media-upload" in status) && !("user-token-media-create-no-drive" in status));
   assert.strictEqual(mock.state.calls.filter((c) => WRITE_TOOLS.includes(c.name)).length, 0);
   assert.strictEqual(mock.state.puts, undefined);
+});
+
+const SURFACE_CHECKS = ["mcp-token-tool-annotations", "mcp-token-resources", "mcp-token-prompts"];
+const FULL_SURFACE = { resources: true, prompts: true, annotations: "all" };
+
+test("a Cloud without resources, prompts, titles or annotations (production before the change): each is a named skip, and the run passes", async (t) => {
+  const { code, status, out } = await smoke(await production(t), ORG);
+  assert.strictEqual(code, 0, out);
+  for (const name of SURFACE_CHECKS) assert.strictEqual(status[name], "skip", `${name}\n${out}`);
+  assert.match(out, new RegExp(`SKIP mcp-token-tool-annotations: tools/list: no tool carries a title or annotations: this Cloud does not serve them yet \\(${SURFACE_CHANGE.replace(/[/#.]/g, "\\$&")}\\)`));
+  assert.match(out, /SKIP mcp-token-resources: initialize advertises no resources capability: this Cloud does not serve resources yet \(layer5io\/meshery-cloud#6606\)/);
+  assert.match(out, /SKIP mcp-token-prompts: initialize advertises no prompts capability: this Cloud does not serve prompts yet \(layer5io\/meshery-cloud#6606\)/);
+});
+
+test("a Cloud that serves the surface: titles and annotations, every page of resources, templates and prompts, and a prompt with no required argument fetched, all pass", async (t) => {
+  const mock = await production(t, { version: MEDIA.production, tools: MEDIA_TOOLS, surface: { ...FULL_SURFACE, pageSize: 1 } });
+  const { code, status, out } = await smoke(mock, ORG);
+  assert.strictEqual(code, 0, out);
+  for (const name of SURFACE_CHECKS) assert.strictEqual(status[name], "pass", `${name}\n${out}`);
+  assert.strictEqual(status["mcp-token-tools-list"], "pass", "a paged tools/list is read to its last page, so no tool is missing");
+  assert.match(out, /PASS mcp-token-tool-annotations: tools\/list: 14 tools, each with a title and annotations; reads readOnlyHint true, writes not/);
+  assert.match(out, /PASS mcp-token-resources: resources\/list 200 uris=cloud:\/\/account\/context,cloud:\/\/other; resources\/templates\/list 200 templates=cloud:\/\/account\/context\{\?organizationId\}/);
+  assert.match(out, /PASS mcp-token-prompts: prompts\/list 200 prompts=draft-posts,weekly-results; prompts\/get weekly-results 200 messages=1/);
+});
+
+test("a served surface that is wrong fails: a missing title, a read not marked read-only, a write marked read-only, an empty or failing list, a prompt with no messages", async (t) => {
+  const run = async (surface, tools = MEDIA_TOOLS) => smoke(await production(t, { version: MEDIA.production, tools, surface }), ORG);
+  const some = await run({ annotations: "some" });
+  assert.strictEqual(some.code, 1, some.out);
+  assert.match(some.out, /FAIL mcp-token-tool-annotations: tools\/list: no title on .*getConnections.*; no annotations on /);
+  const read = await run({ annotations: "wrong-read" });
+  assert.match(read.out, /FAIL mcp-token-tool-annotations: tools\/list: readOnlyHint is not true on the reads .*getEvents/);
+  const write = await run({ annotations: "wrong-write" });
+  assert.match(write.out, /FAIL mcp-token-tool-annotations: tools\/list: readOnlyHint is true on the writes insertContentItem,updateContentItem,createMediaAsset,completeMediaAsset/);
+  const empty = await run({ resources: "empty", prompts: "empty" });
+  assert.strictEqual(empty.code, 1, empty.out);
+  assert.match(empty.out, /FAIL mcp-token-resources: resources\/list 200 uris=\(none\).*\(the resources capability is advertised but no resource is listed\)/);
+  assert.match(empty.out, /FAIL mcp-token-prompts: prompts\/list 200 prompts=\(none\) \(the prompts capability is advertised but no prompt is listed\)/);
+  const broken = await run({ resources: "broken", prompts: "silent" });
+  assert.match(broken.out, /FAIL mcp-token-resources: the resources capability is advertised but a list method failed: .*resources down/);
+  assert.match(broken.out, /FAIL mcp-token-prompts: prompts\/list 200 prompts=draft-posts,weekly-results; prompts\/get weekly-results answered no messages/);
+  const args = await run({ prompts: "arguments" });
+  assert.match(args.out, /PASS mcp-token-prompts: prompts\/list 200 prompts=draft-posts,weekly-results; every prompt needs an argument, so none is fetched/);
+});
+
+test("a tools/list cursor that never ends fails the tools-list check instead of hanging", async (t) => {
+  const { code, out } = await smoke(await production(t, { surface: { pageSize: 2, loop: true } }), ORG);
+  assert.strictEqual(code, 1, out);
+  assert.match(out, /FAIL mcp-token-tools-list: tools\/list failed: nextCursor "again" repeats/);
+});
+
+test("listAll follows nextCursor to the last page, and refuses a page without the array or past the page bound", async () => {
+  const items = Array.from({ length: 5 }, (_, i) => i);
+  const seen = [];
+  const all = await listAll(async (params) => {
+    seen.push(params?.cursor);
+    return pageOf(items, "things", params, 2);
+  }, "things");
+  assert.deepStrictEqual(all, items);
+  assert.deepStrictEqual(seen, [undefined, "2", "4"]);
+  await assert.rejects(listAll(async () => ({}), "things"), /a page has no things array/);
+  let n = 0;
+  await assert.rejects(listAll(async () => ({ things: [], nextCursor: String(n++) }), "things"), new RegExp(`more than ${MAX_LIST_PAGES} pages`));
+});
+
+test("judgeToolAnnotations: none served is a skip; once served, titles, annotations and readOnlyHint are held to the contract", () => {
+  const plain = [{ name: "getEvents" }, { name: "insertContentItem" }];
+  assert.match(judgeToolAnnotations(plain).skip, /layer5io\/meshery-cloud#6606/);
+  const good = [annotate({ name: "getEvents" }, "all"), annotate({ name: "insertContentItem" }, "all"), annotate({ name: "notInTheContract" }, "all")];
+  assert.deepStrictEqual(judgeToolAnnotations(good).problems, []);
+  // A tool the contract does not name needs a title and annotations, but its hints are not judged.
+  assert.deepStrictEqual(judgeToolAnnotations([...good, { name: "extraTool", title: "Extra", annotations: { readOnlyHint: false } }]).problems, []);
+  assert.deepStrictEqual(judgeToolAnnotations([...good, { name: "getEvents2", title: " " }]).problems, ["no title on getEvents2", "no annotations on getEvents2"]);
+  assert.deepStrictEqual(judgeToolAnnotations([{ ...good[0], annotations: {} }, good[1]]).problems, ["readOnlyHint is not true on the read getEvents"]);
+  assert.deepStrictEqual(judgeToolAnnotations([good[0], { ...good[1], annotations: { readOnlyHint: true } }]).problems, ["readOnlyHint is true on the write insertContentItem"]);
 });
