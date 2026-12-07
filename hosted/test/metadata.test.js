@@ -112,19 +112,26 @@ test("publicChallenge keeps every other Bearer param byte for byte and names onl
         [`Bearer error="x", DPoP algs="ES256", resource_metadata="https://unexpected.example.test/prm"`, `Bearer ${named}`],
         [`Bearer error="unterminated, resource_metadata="https://unexpected.example.test/prm`, `Bearer ${named}`],
         [`Bearerx error="x"`, `Bearer ${named}`],
+        [`Basic realm="x", Bearer resource_metadata="https://unexpected.example.test/prm"`, `Bearer ${named}`],
+        // A token68 is not a param.
+        [`Bearer abc==`, `Bearer ${named}`],
+        [`Bearer abc`, `Bearer ${named}`],
       ];
       for (const [input, want] of cases) assert.strictEqual(publicChallenge(input, mcpPath, env), want, `${at}: ${input}`);
     }
   }
 });
 
-test("rewritesChallenge: every 401, and a 403 only with a Bearer challenge", () => {
+test("rewritesChallenge: every 401, and any other answer only with a Bearer challenge somewhere in it", () => {
   for (const header of [null, "", "Bearer", 'Basic realm="x"']) assert.strictEqual(rewritesChallenge(401, header), true, String(header));
-  for (const header of ["Bearer", 'Bearer error="insufficient_scope"', '  bearer error="insufficient_scope", scope="a"', "Bearer, x=y"]) {
-    assert.strictEqual(rewritesChallenge(403, header), true, header);
+  for (const status of [400, 403, 404, 409]) {
+    for (const header of ["Bearer", 'Bearer error="insufficient_scope"', '  bearer error="insufficient_scope", scope="a"', "Bearer, x=y", 'Basic realm="x", Bearer resource_metadata="https://unexpected.example.test/prm"']) {
+      assert.strictEqual(rewritesChallenge(status, header), true, `${status} ${header}`);
+    }
+    for (const header of [null, "", 'Basic realm="x"', "Bearerx", 'DPoP error="insufficient_scope"', 'Basic realm="Bearer"']) {
+      assert.strictEqual(rewritesChallenge(status, header), false, `${status} ${header}`);
+    }
   }
-  for (const header of [null, "", 'Basic realm="x"', "Bearerx", 'DPoP error="insufficient_scope"']) assert.strictEqual(rewritesChallenge(403, header), false, String(header));
-  for (const status of [200, 400, 404, 409, 429, 500]) assert.strictEqual(rewritesChallenge(status, 'Bearer error="x"'), false, String(status));
 });
 
 test("staging documents name the staging resources and issuer", () => {

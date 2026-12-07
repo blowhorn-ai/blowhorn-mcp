@@ -70,13 +70,18 @@ export function protectedResourceMetadata(mcpPath, env = {}) {
 /**
  * One RFC 9110 auth-param at `lastIndex`: `name=value`, the value a
  * quoted-string or, leniently, any unquoted run without whitespace, comma or
- * quote. FIRST_PARAM follows the scheme; NEXT_PARAM needs the comma that
+ * quote that does not start with `=` (so a token68 such as `abc==` is not
+ * taken for a param). FIRST_PARAM follows the scheme; NEXT_PARAM needs the comma that
  * separates params.
  */
-const PARAM = String.raw`([!#$%&'*+.^_\`|~0-9A-Za-z-]+)[ \t]*=[ \t]*("(?:[^"\\]|\\.)*"|[^\s,"]+)`;
+const PARAM = String.raw`([!#$%&'*+.^_\`|~0-9A-Za-z-]+)[ \t]*=[ \t]*("(?:[^"\\]|\\.)*"|[^\s,"=][^\s,"]*)`;
 const FIRST_PARAM = new RegExp(String.raw`[ \t]+` + PARAM, "y");
 const NEXT_PARAM = new RegExp(String.raw`[ \t]*(?:,[ \t]*)+` + PARAM, "y");
 const TRAILING_SEPARATORS = /[ \t]*(?:,[ \t]*)*$/y;
+/** The Bearer scheme opening a challenge value. */
+const BEARER_SCHEME = /^Bearer(?=[ \t]|$)/i;
+/** A Bearer challenge anywhere in a value: first, or after a comma that ends another challenge or a param. */
+const ANY_BEARER = /(?:^|,)[ \t]*Bearer(?=[ \t,]|$)/i;
 
 /**
  * The scheme and auth-params of a single Bearer challenge, each param kept as
@@ -85,7 +90,7 @@ const TRAILING_SEPARATORS = /[ \t]*(?:,[ \t]*)*$/y;
  * challenge, or anything unparseable).
  */
 function bearerChallenge(value) {
-  const scheme = /^Bearer(?=[ \t]|$)/i.exec(value);
+  const scheme = BEARER_SCHEME.exec(value);
   if (!scheme) return null;
   const params = [];
   let at = scheme[0].length;
@@ -115,30 +120,31 @@ function bearerChallenge(value) {
  */
 export function publicChallenge(wwwAuthenticate, mcpPath, env = {}) {
   const prmUrl = `${resolve(env).publicOrigin}${metadataPath(mcpPath)}`;
-  const named = `resource_metadata="${prmUrl}"`;
+  const metadataParam = `resource_metadata="${prmUrl}"`;
   const challenge = bearerChallenge(String(wwwAuthenticate || "").trim());
-  if (!challenge) return `Bearer ${named}`;
+  if (!challenge) return `Bearer ${metadataParam}`;
   let replaced = false;
   const params = [];
   for (const p of challenge.params) {
     if (p.name !== "resource_metadata") params.push(p.raw);
     else if (!replaced) {
-      params.push(named);
+      params.push(metadataParam);
       replaced = true;
     }
   }
-  if (!replaced) params.push(named);
+  if (!replaced) params.push(metadataParam);
   return `${challenge.scheme} ${params.join(", ")}`;
 }
 
 /**
  * Whether the Worker rewrites the `WWW-Authenticate` of a Cloud answer with
- * `status` on an MCP route: every 401, and a 403 that carries a Bearer
- * challenge (RFC 6750 section 3.1 `insufficient_scope`, the step-up a client
- * re-authorizes from). Every other answer, a 403 without a challenge or with
- * another scheme included, keeps Cloud's headers as sent.
+ * `status` on an MCP route: every 401 (which must name the metadata), and any
+ * other answer that carries a Bearer challenge anywhere in the value, above
+ * all the 403 `insufficient_scope` step-up (RFC 6750 section 3.1) a client
+ * re-authorizes from, so Cloud's metadata URL never reaches a client. An
+ * answer without a Bearer challenge, a 403 tenancy refusal included, keeps
+ * Cloud's headers as sent.
  */
 export function rewritesChallenge(status, wwwAuthenticate) {
-  if (status === 401) return true;
-  return status === 403 && /^Bearer(?=[ \t,]|$)/i.test(String(wwwAuthenticate || "").trim());
+  return status === 401 || ANY_BEARER.test(String(wwwAuthenticate || "").trim());
 }

@@ -488,13 +488,14 @@ test("a Cloud 403 without a Bearer challenge comes back as Cloud sent it: no cha
   }
 });
 
-test("a Bearer challenge on any status other than 401 or 403 is not rewritten", async (t) => {
-  const challenge = `Bearer error="invalid_request", resource_metadata="https://unexpected.example.test/prm"`;
-  for (const status of [400, 404, 409]) {
-    mockFetch(t, () => new Response("{}", { status, headers: { "WWW-Authenticate": challenge } }));
-    const { res } = await call(rpc("tools/list", {}, auth, MCP));
-    assert.strictEqual(res.status, status);
-    assert.strictEqual(res.headers.get("WWW-Authenticate"), challenge, String(status));
+test("a Bearer challenge on any other status names this origin's metadata too: Cloud's URL never reaches a client", async (t) => {
+  for (const status of [400, 404]) {
+    mockFetch(t, () => new Response("{}", { status, headers: { "WWW-Authenticate": 'Bearer error="invalid_request", resource_metadata="https://unexpected.example.test/prm"' } }));
+    for (const [url, prm] of [[ROOT, ROOT_PRM], [MCP, PRM]]) {
+      const { res } = await call(rpc("tools/list", {}, auth, url));
+      assert.strictEqual(res.status, status);
+      assert.strictEqual(res.headers.get("WWW-Authenticate"), `Bearer error="invalid_request", resource_metadata="${prm}"`, `${status} ${url}`);
+    }
   }
 });
 

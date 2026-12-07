@@ -11,8 +11,8 @@ launcher's, which every listing file follows.
   this origin's RFC 9728 document for the path the client used (`/` or
   `/mcp`), so a client that re-authorizes from it targets the public
   resource, never Cloud's. `error`, `scope`, `error_description` and the
-  body are kept byte for byte; a `403` without a Bearer challenge is
-  untouched. The challenge is now parsed as auth-params, so text inside a
+  body are kept byte for byte; a Bearer challenge on any other answer gets
+  the same rewrite, and a `403` without one is untouched. The challenge is now parsed as auth-params, so text inside a
   quoted value is never mistaken for `resource_metadata`, and a malformed
   challenge is replaced rather than passed with a foreign URL.
 - Hosted smoke: `user-token-write-scope` also requires each write's `403`

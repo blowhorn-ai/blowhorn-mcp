@@ -144,8 +144,9 @@ async function carry({ env, base, request, headers, body, cors, route }) {
   }
   // Point clients at this origin's RFC 9728 document for the path they used, not Cloud's tenant host
   // string: on a 401 and on a 403 insufficient_scope step-up, so re-authorization targets the public resource.
-  if (route.kind === "mcp" && rewritesChallenge(upstream.status, upstream.headers.get("WWW-Authenticate"))) {
-    out.set("WWW-Authenticate", publicChallenge(upstream.headers.get("WWW-Authenticate"), route.resource, env));
+  const challenge = upstream.headers.get("WWW-Authenticate");
+  if (route.kind === "mcp" && rewritesChallenge(upstream.status, challenge)) {
+    out.set("WWW-Authenticate", publicChallenge(challenge, route.resource, env));
   }
   for (const [k, v] of Object.entries(cors)) out.set(k, v);
   return new Response(request.method === "HEAD" ? null : answer, { status: upstream.status, headers: out });

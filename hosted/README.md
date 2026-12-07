@@ -180,7 +180,7 @@ event for each call. Those now belong to Cloud, so:
   (`error`, `scope`, `error_description`, `realm`) and the body come back
   byte for byte, in Cloud's order. A `403` without a Bearer challenge (a
   tenancy refusal, for one) comes back exactly as Cloud sent it; no challenge
-  is added.
+  is added. A Bearer challenge on any other answer is rewritten the same way.
 - Cloud's organization-selection-required answer is a tool error, not a
   `401`. When a caller has several organizations and names none, Cloud
   answers `409` with the `OrganizationSelectionRequiredError` body published
@@ -336,13 +336,16 @@ Worker does not enforce any of it.
     and on Cloud's registration allowlist (the same list), or no client can
     register for it and that tool can never be called. The Worker never reads
     a scope: it passes Cloud's `403` and its body through, and in a Bearer
-    challenge it rewrites only `resource_metadata` to this origin's document
+    challenge (on a `403` or any other answer) it rewrites only
+    `resource_metadata` to this origin's document
     for the path the client used (as on a `401`), keeping `error`, `scope`
     and `error_description` byte for byte. A `resource_metadata` Cloud names
     for any other host is replaced, and one Cloud omits is added; a challenge
-    that is not one well-formed Bearer challenge is replaced by
-    `Bearer resource_metadata="..."` alone, so Cloud's host never reaches the
-    client. This item therefore asks nothing of the URL Cloud's `403` names.
+    that is not exactly one well-formed Bearer challenge (two challenges,
+    a token68, a broken quote) is replaced by `Bearer resource_metadata="..."`
+    alone, dropping its `error` and `scope`, so Cloud's host never reaches
+    the client; Cloud sends one well-formed challenge, so this costs nothing
+    today. This item therefore asks nothing of the URL Cloud's `403` names.
 
 Also: the deploy workflow's smoke test checks `/healthz`, `401` on an
 unauthenticated `/mcp`, and through `scripts/check-deployment.js` both
