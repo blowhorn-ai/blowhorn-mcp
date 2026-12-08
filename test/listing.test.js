@@ -173,9 +173,9 @@ test("Cursor plugin: mcp.json is a bare remote URL with no auth, headers or vari
   for (const bad of ["Authorization", "API_KEY", "headers", "env", "${"]) assert.ok(!raw.includes(bad), bad);
 });
 
-test("Gemini extension connects to the hosted server and starts no local launcher", () => {
+test("Gemini extension connects to the hosted server over Streamable HTTP and starts no local launcher", () => {
   const server = read("gemini-extension.json").mcpServers.blowhorn;
-  assert.deepStrictEqual(server, { url: "https://mcp.blowhorn.ai" });
+  assert.deepStrictEqual(server, { type: "http", url: "https://mcp.blowhorn.ai" });
 });
 
 test("plugin and listing logo paths exist", () => {

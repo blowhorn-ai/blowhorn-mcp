@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/blowhorn-ai/blowhorn-mcp/schemas/gemini-extension.schema.json",
   "title": "Gemini CLI extension manifest (gemini-extension.json)",
-  "description": "Written from https://geminicli.com/docs/extensions/reference/; Gemini CLI publishes no JSON Schema of its own.",
+  "description": "Written from https://geminicli.com/docs/extensions/reference/ and, for an MCP server's url and type, Gemini CLI's packages/core/src/tools/mcp-client.ts (checked 2026-12-08); Gemini CLI publishes no JSON Schema of its own.",
   "type": "object",
   "properties": {
     "name": { "description": "Lowercase letters, numbers and dashes; matches the extension's directory name.", "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$" },
@@ -16,6 +16,8 @@
       "oneOf": [{ "type": "string", "minLength": 1 }, { "type": "array", "items": { "type": "string", "minLength": 1 } }]
     },
     "excludeTools": { "type": "array", "items": { "type": "string" } },
+    "migratedTo": { "type": "string" },
+    "plan": { "type": "object", "properties": { "directory": { "type": "string" } } },
     "settings": {
       "type": "array",
       "items": {
@@ -39,6 +41,7 @@
         "args": { "type": "array", "items": { "type": "string" } },
         "cwd": { "type": "string" },
         "env": { "type": "object", "additionalProperties": { "type": "string" } },
+        "type": { "description": "Transport for url: http is Streamable HTTP, sse is SSE. Without it Gemini CLI tries Streamable HTTP and falls back to SSE; httpUrl is deprecated.", "enum": ["http", "sse"] },
         "url": { "type": "string" },
         "httpUrl": { "type": "string" },
         "headers": { "type": "object", "additionalProperties": { "type": "string" } },

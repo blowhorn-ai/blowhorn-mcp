@@ -5,6 +5,11 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Gemini CLI extension: the hosted server entry in `gemini-extension.json`
+  now says `"type": "http"`, so Gemini CLI connects over Streamable HTTP
+  and never falls back to SSE. Without `type`, Gemini CLI tries Streamable
+  HTTP first and retries as SSE when that fails. The schema adds `type`,
+  `migratedTo` and `plan` from the current extension reference.
 - Claude plugin directory readiness (#5): the npm launcher moves from
   `bin/blowhorn-mcp.js` to `launcher/blowhorn-mcp.js`, because claude.ai
   refuses a plugin with files in `bin/`. The installed command is still

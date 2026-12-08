@@ -66,6 +66,7 @@
       "url": "https://mcp.blowhorn.ai"
     },
     "geminiExtension": {
+      "type": "http",
       "url": "https://mcp.blowhorn.ai"
     }
   },
