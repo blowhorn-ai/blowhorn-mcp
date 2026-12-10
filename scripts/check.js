@@ -13,7 +13,11 @@
  *          around the generated hosted-tools regions (and listing.json's longDescription) states no
  *          tool count and names no tool or scope hosted/schemas/hosted-mcp-tools.json does not serve
  *   logo   listing.json's logo.png is a 512x512 PNG
+ *   plugin plugins/claude/ holds only what the Claude plugin ships (the plugin directory reads that
+ *          folder alone): required files, regular files, allowed types and sizes, a square icon
  *   pack   the npm tarball holds exactly the launcher's files
+ *
+ * Every generated file and byte copy is compared as bytes, so the plugin folder's PNG is held too.
  *
  * The copy rules are written out below, and test/check.test.js feeds them
  * the phrases they forbid, so those two files are only held to the dash
@@ -47,10 +51,10 @@ function drift() {
       return;
     }
     for (const file of written) {
-      const want = fs.readFileSync(path.join(tmp, file), "utf8");
-      const have = fs.existsSync(path.join(ROOT, file)) ? fs.readFileSync(path.join(ROOT, file), "utf8") : null;
+      const want = fs.readFileSync(path.join(tmp, file));
+      const have = fs.existsSync(path.join(ROOT, file)) ? fs.readFileSync(path.join(ROOT, file)) : null;
       if (have === null) stale.push(`  ${file}: missing`);
-      else if (have !== want) stale.push(`  ${file}: ${file in toolsDocs.DOC_REGIONS ? `a generated hosted-tools region differs from what scripts/generate.js writes from ${toolsDocs.CONTRACT_FILE}` : "differs from what scripts/generate.js writes"}`);
+      else if (!have.equals(want)) stale.push(`  ${file}: ${file in toolsDocs.DOC_REGIONS ? `a generated hosted-tools region differs from what scripts/generate.js writes from ${toolsDocs.CONTRACT_FILE}` : "differs from what scripts/generate.js writes"}`);
     }
     if (stale.length) {
       problem = [`Generated files are out of date with listing/listing.json, package.json and ${toolsDocs.CONTRACT_FILE}:`, ...stale, "Run `make generate` and commit the result. Never hand-edit a generated file or a generated region."];
@@ -103,13 +107,16 @@ function rulesFor(file) {
   return RULES;
 }
 
-/** Tracked and untracked-but-not-ignored files, minus the exempt ones. */
+/** Tracked and untracked-but-not-ignored paths (under `dir` when given), relative to the repo root. */
+function repoFiles(dir) {
+  const out = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z", ...(dir ? ["--", dir] : [])], { cwd: ROOT, encoding: "utf8" });
+  return out.split("\0").filter(Boolean);
+}
+
+/** Tracked and untracked-but-not-ignored text files, minus the exempt ones (a LICENSE anywhere, vendored schemas, lock files). */
 function textFiles() {
-  const out = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], { cwd: ROOT, encoding: "utf8" });
-  return out
-    .split("\0")
-    .filter(Boolean)
-    .filter((f) => f !== "LICENSE" && !f.startsWith("schemas/vendor/") && !f.startsWith("hosted/schemas/vendor/") && path.basename(f) !== "package-lock.json")
+  return repoFiles()
+    .filter((f) => path.basename(f) !== "LICENSE" && !f.startsWith("schemas/vendor/") && !f.startsWith("hosted/schemas/vendor/") && path.basename(f) !== "package-lock.json")
     .filter((f) => fs.existsSync(path.join(ROOT, f)))
     .filter((f) => !fs.readFileSync(path.join(ROOT, f)).includes(0));
 }
@@ -171,6 +178,8 @@ function skill() {
 const VERSION_DOCS = ["MAINTAINERS.md"];
 const URL_DOCS = ["README.md", "MAINTAINERS.md"];
 const DOC_URLS = ["setup", "privacy", "terms", "support", "download"];
+const PLUGIN_README = "plugins/claude/README.md";
+const PLUGIN_README_URLS = ["docs", "setup", "privacy", "terms", "support"];
 const REPOSITORY = "https://github.com/blowhorn-ai/blowhorn-mcp";
 
 /**
@@ -194,6 +203,10 @@ function factProblems(listing, pkg, readDoc) {
   for (const key of DOC_URLS) {
     const url = listing.urls[key];
     if (!docs.some((text) => text.includes(url))) problems.push(`  urls.${key} ${url}: in neither ${URL_DOCS.join(" nor ")}`);
+  }
+  const pluginReadme = readDoc(PLUGIN_README);
+  for (const key of PLUGIN_README_URLS) {
+    if (!pluginReadme.includes(listing.urls[key])) problems.push(`  ${PLUGIN_README}: does not carry urls.${key} ${listing.urls[key]}`);
   }
   return problems;
 }
@@ -235,6 +248,98 @@ function logo() {
   process.stdout.write(`ok ${file} is a 512x512 PNG\n`);
 }
 
+const PLUGIN_DIR = generate.PLUGIN_DIR;
+const PLUGIN_REQUIRED = [".claude-plugin/plugin.json", "README.md", "LICENSE"];
+const PLUGIN_EXTENSIONS = [".json", ".md", ".png"];
+const PLUGIN_BANNED_NAMES = ["package.json", "package-lock.json", "AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", ".npmrc", ".DS_Store", "Thumbs.db", "desktop.ini"];
+const PLUGIN_BANNED_DIRS = ["bin", "scripts", "hooks"];
+const PLUGIN_HIDDEN = [".claude-plugin", ".mcp.json"];
+const PLUGIN_NAME = /^[A-Za-z0-9._-]+$/;
+const PLUGIN_MAX_FILES = 512;
+const PLUGIN_MAX_BYTES = 256 * 1024;
+const PLUGIN_README_WORDS = 40;
+const PLUGIN_ICON = ".claude-plugin/icon.png";
+const PLUGIN_ICON_PX = [512, 2048];
+const MCP_TYPES = ["http", "sse", "ws"];
+
+/** Words in `markdown` outside ``` fences. */
+function proseWords(markdown) {
+  return markdown.replace(/^(```|~~~)[\s\S]*?^\1/gm, "").split(/\s+/).filter(Boolean).length;
+}
+
+/** Problems with one .mcp.json's text: https remote servers of an allowed type, nothing local, no credentials. */
+function mcpConfigProblems(text) {
+  let doc;
+  try {
+    doc = JSON.parse(text);
+  } catch (err) {
+    return [`.mcp.json: ${err.message}`];
+  }
+  const problems = [];
+  for (const [name, server] of Object.entries((doc && doc.mcpServers) || {})) {
+    if (!MCP_TYPES.includes(server.type)) problems.push(`.mcp.json: server "${name}" type must be one of ${MCP_TYPES.join(", ")}`);
+    if (typeof server.url !== "string" || !server.url.startsWith("https://")) problems.push(`.mcp.json: server "${name}" url must be https`);
+    for (const key of ["headers", "env", "command", "args"]) {
+      if (key in server) problems.push(`.mcp.json: server "${name}" must not set "${key}"`);
+    }
+  }
+  return problems;
+}
+
+/**
+ * Problem strings for the plugin folder's `files`, a list of
+ * { path (relative to the folder, "/" separated), isSymlink, mode, size, bytes }; [] when it is shippable.
+ * The Claude plugin directory reads only that folder, so it holds exactly what the plugin ships.
+ */
+function pluginProblems(files) {
+  const problems = [];
+  const have = new Set(files.map((f) => f.path));
+  for (const required of PLUGIN_REQUIRED) if (!have.has(required)) problems.push(`  ${required}: missing`);
+  if (files.length > PLUGIN_MAX_FILES) problems.push(`  ${files.length} files; the limit is ${PLUGIN_MAX_FILES}`);
+  for (const f of files) {
+    const parts = f.path.split("/");
+    const base = parts[parts.length - 1];
+    const bad = (why) => problems.push(`  ${f.path}: ${why}`);
+    if (f.isSymlink) {
+      bad("is a symlink; the directory bans them, copy the file instead (scripts/generate.js copies())");
+      continue;
+    }
+    if (parts.some((p) => !PLUGIN_NAME.test(p))) bad("names may use only letters, digits, dot, hyphen and underscore");
+    if (parts.slice(0, -1).some((p) => PLUGIN_BANNED_DIRS.includes(p))) bad(`must not be under ${PLUGIN_BANNED_DIRS.join("/, ")}/`);
+    if (PLUGIN_BANNED_NAMES.includes(base)) bad("does not belong in a plugin folder");
+    if (parts.some((p, i) => p.startsWith(".") && !(i === 0 && PLUGIN_HIDDEN.includes(p)))) bad("hidden files are allowed only as .claude-plugin/ and .mcp.json");
+    const ext = path.posix.extname(f.path);
+    if (!PLUGIN_EXTENSIONS.includes(ext) && f.path !== "LICENSE") bad(`type "${ext || "none"}" is not allowed (${PLUGIN_EXTENSIONS.join(" ")} and LICENSE)`);
+    if (f.mode & 0o111) bad("has an executable bit");
+    if (ext !== ".png" && f.size >= PLUGIN_MAX_BYTES) bad(`is ${f.size} bytes; the limit is under ${PLUGIN_MAX_BYTES}`);
+    if (ext === ".png") {
+      const size = pngSize(f.bytes);
+      if (!size) bad("is not a complete PNG");
+      else if (f.path === PLUGIN_ICON && (size.width !== size.height || size.width < PLUGIN_ICON_PX[0] || size.width > PLUGIN_ICON_PX[1])) bad(`is ${size.width}x${size.height}; the icon must be square, ${PLUGIN_ICON_PX.join(" to ")} px`);
+    }
+    if (f.path === "README.md" && proseWords(f.bytes.toString("utf8")) < PLUGIN_README_WORDS) bad(`needs at least ${PLUGIN_README_WORDS} words outside code blocks`);
+    if (f.path === ".mcp.json") for (const p of mcpConfigProblems(f.bytes.toString("utf8"))) problems.push(`  ${p}`);
+  }
+  return problems;
+}
+
+/** The plugin folder's tracked and untracked-not-ignored files, read for pluginProblems. */
+function pluginFiles(dir = PLUGIN_DIR) {
+  return repoFiles(dir)
+    .filter((f) => fs.lstatSync(path.join(ROOT, f), { throwIfNoEntry: false }))
+    .map((f) => {
+      const st = fs.lstatSync(path.join(ROOT, f));
+      return { path: path.posix.relative(dir, f), isSymlink: st.isSymbolicLink(), mode: st.mode & 0o777, size: st.size, bytes: st.isFile() ? fs.readFileSync(path.join(ROOT, f)) : null };
+    });
+}
+
+function plugin() {
+  const files = pluginFiles();
+  const problems = pluginProblems(files);
+  if (problems.length) fail([`${PLUGIN_DIR}/ cannot be submitted to the Claude plugin directory:`, ...problems]);
+  process.stdout.write(`ok ${PLUGIN_DIR}/ holds ${files.length} files, all shippable\n`);
+}
+
 const TARBALL = ["LICENSE", "README.md", "launcher/blowhorn-mcp.js", "lib/EngineRecord.schema.json", "lib/launcher-common.js", "package.json"];
 
 // The file paths in `npm pack --dry-run --json` output for package `name`.
@@ -269,9 +374,9 @@ function pack() {
   process.stdout.write(`ok npm tarball: ${files.join(", ")}\n`);
 }
 
-const CHECKS = { drift, copy, skill, facts, logo, pack };
+const CHECKS = { drift, copy, skill, facts, logo, plugin, pack };
 
-module.exports = { pngSize, frontmatter, factProblems, toolCopyProblems, packFiles, RULES, rulesFor };
+module.exports = { pluginProblems, mcpConfigProblems, proseWords, pngSize, frontmatter, factProblems, toolCopyProblems, pluginFiles, packFiles, RULES, rulesFor };
 
 if (require.main === module) {
   const names = process.argv.slice(2);

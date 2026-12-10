@@ -5,6 +5,15 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Claude plugin directory: the Claude plugin moves to its own minimal folder,
+  `plugins/claude/` (the path to enter in the submission form), because the
+  directory validator rejected the repo root. `scripts/generate.js` writes its
+  manifest (no `icon` field; the directory reads `.claude-plugin/icon.png`),
+  `.mcp.json` and byte copies of the icon, `LICENSE` and the skill; `make
+  check` compares them as bytes. A new `make check-plugin` enforces the
+  directory's folder rules. The root `.claude-plugin/plugin.json` is gone; the
+  marketplace entry's source is `./plugins/claude`, so the install line is
+  unchanged.
 - Gemini CLI extension: the hosted server entry in `gemini-extension.json`
   now says `"type": "http"`, so Gemini CLI connects over Streamable HTTP
   and never falls back to SSE. Without `type`, Gemini CLI tries Streamable
@@ -13,9 +22,10 @@ launcher's, which every listing file follows.
 - Claude plugin directory readiness (#5): the npm launcher moves from
   `bin/blowhorn-mcp.js` to `launcher/blowhorn-mcp.js`, because claude.ai
   refuses a plugin with files in `bin/`. The installed command is still
-  `blowhorn-mcp`. `.claude-plugin/plugin.json` gains `icon` (the listing
-  logo) and `privacyPolicyUrl` (the listing's privacy URL), and
-  `claude plugin validate .` now reports nothing.
+  `blowhorn-mcp`. The plugin manifest gains `privacyPolicyUrl` (the
+  listing's privacy URL) and the listing logo ships as
+  `plugins/claude/.claude-plugin/icon.png` (no manifest `icon` field), and
+  `claude plugin validate plugins/claude` now reports nothing.
 - Hosted tool contract catches up with Cloud: `hosted/schemas/hosted-mcp-tools.json`
   records every tool Cloud's catalog serves, each with its scope, a
   `sensitive` flag (its destructive hint) and a `planGated` flag, and two

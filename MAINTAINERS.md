@@ -8,8 +8,8 @@ The same list is in `listing/listing.json`, from which `glama.json` is generated
 ## What gets released
 
 One version number, `version` in `package.json`, is the npm launcher's
-version and is copied by `make generate` into `server.json`, both Claude
-Code manifests, the Cursor plugin, `plugin.json`, the Copilot marketplace
+version and is copied by `make generate` into `server.json`, the Claude
+plugin manifest, the Claude marketplace, the Cursor plugin, `plugin.json`, the Copilot marketplace
 and `gemini-extension.json`. It is not the
 Blowhorn desktop app's version: the npm launcher works with any Blowhorn 2.18.1
 or later (the first whose engine binary serves `blowhorn mcp-server`; the
@@ -232,7 +232,17 @@ hand.
 
 ## Contributors
 
-This repo's root is the Claude Code plugin root, so Claude Code opened in
-this repo offers a project `blowhorn` MCP server from `.mcp.json`. That
+Claude Code opened in this repo offers a project `blowhorn` MCP server from
+the generated root `.mcp.json`. That
 server is the hosted one at `https://mcp.blowhorn.ai`. Sign in with
 OAuth when the client asks.
+
+## Claude plugin directory
+
+The plugin path to enter in the Claude plugin directory submission form is
+`plugins/claude`. That folder is generated and self-contained (manifest, MCP
+config, icon, `LICENSE`, skill, and a hand-written `README.md`), because the
+directory reads only the plugin folder and bans symlinks. `make check-plugin`
+holds it to the directory's rules, and `make check` fails if any copy drifts
+from its source. `/plugin marketplace add blowhorn-ai/blowhorn-mcp` still
+installs it, through the marketplace entry's `./plugins/claude` source.
