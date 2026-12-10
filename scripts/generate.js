@@ -22,6 +22,26 @@ const toolsDocs = require("./tools-docs.js");
 
 const ROOT = path.join(__dirname, "..");
 
+/** The Claude plugin directory reads only this folder, so it holds exactly what the plugin ships. */
+const PLUGIN_DIR = "plugins/claude";
+
+/**
+ * [dest, src] byte copies written next to the generated files. These are
+ * duplications made so the plugin folder is self-contained: the Claude plugin
+ * directory only reads the plugin folder and bans symlinks, so the icon,
+ * license and skill cannot be linked in. The drift check (scripts/check.js)
+ * compares every copy byte for byte with its source and keeps them honest.
+ * A src that is also a generated doc is copied from its rendered text (the
+ * hosted-tools regions written), never from whatever is on disk.
+ */
+function copies(listing) {
+  return [
+    [`${PLUGIN_DIR}/.claude-plugin/icon.png`, listing.logo.png],
+    [`${PLUGIN_DIR}/LICENSE`, "LICENSE"],
+    [`${PLUGIN_DIR}/skills/blowhorn/SKILL.md`, "skills/blowhorn/SKILL.md"],
+  ];
+}
+
 /** https://github.com/owner/repo from package.json's "git+https://...git" repository url. */
 function repoUrl(pkg) {
   const url = typeof pkg.repository === "string" ? pkg.repository : pkg.repository.url;
@@ -34,6 +54,7 @@ function outputs(listing, pkg) {
   const { version, license } = pkg;
   const docs = listing.urls.docs;
   const author = { name: listing.author.name, url: listing.author.url };
+  const claudeMcp = { mcpServers: { [listing.slug]: listing.commands.claudePlugin } };
   return {
     // MCP Registry. Its version is this npm launcher's version, not the
     // desktop app's: every registry publish pairs with an npm publish, and
@@ -49,8 +70,11 @@ function outputs(listing, pkg) {
       remotes: listing.remotes,
     },
 
-    // Claude Code plugin; this repo's root is the plugin root.
-    ".claude-plugin/plugin.json": {
+    // Claude Code plugin, in its own self-contained folder (see copies()).
+    // The plugin directory takes the icon from .claude-plugin/icon.png, a
+    // square PNG of 512 to 2048 px, so the manifest names none; Claude Code
+    // ignores privacyPolicyUrl, the directory reads it.
+    [`${PLUGIN_DIR}/.claude-plugin/plugin.json`]: {
       $schema: "https://json.schemastore.org/claude-code-plugin-manifest.json",
       name: listing.slug,
       version,
@@ -60,15 +84,12 @@ function outputs(listing, pkg) {
       repository,
       license,
       keywords: listing.keywords,
-      // The Claude plugin directory reads these two; Claude Code ignores
-      // them. Its icon is a square PNG of 512 to 2048 px, the listing logo.
-      icon: listing.logo.png,
       privacyPolicyUrl: listing.urls.privacy,
     },
     // Claude Code expands ${VAR} environment variables in a plugin's .mcp.json.
-    ".mcp.json": {
-      mcpServers: { [listing.slug]: listing.commands.claudePlugin },
-    },
+    [`${PLUGIN_DIR}/.mcp.json`]: claudeMcp,
+    // The repo root keeps one too: Claude Code opened here offers the project server.
+    ".mcp.json": claudeMcp,
     // A self-hosted marketplace: /plugin marketplace add blowhorn-ai/blowhorn-mcp.
     ".claude-plugin/marketplace.json": {
       $schema: "https://json.schemastore.org/claude-code-marketplace.json",
@@ -78,7 +99,7 @@ function outputs(listing, pkg) {
       plugins: [
         {
           name: listing.slug,
-          source: "./",
+          source: `./${PLUGIN_DIR}`,
           description: listing.shortDescription,
           version,
           author,
@@ -181,12 +202,14 @@ function readSources(root = ROOT) {
   return { listing: read("listing/listing.json"), pkg: read("package.json") };
 }
 
-/** { relativePath: text } for every generated file, from the sources under `root`. */
+/** { relativePath: text or Buffer } for every generated file and byte copy, from the sources under `root`. */
 function render(root = ROOT) {
   const { listing, pkg } = readSources(root);
   const out = {};
   for (const [file, doc] of Object.entries(outputs(listing, pkg))) out[file] = serialize(doc);
-  return { ...out, ...toolsDocs.renderDocs(root) };
+  const docs = { ...out, ...toolsDocs.renderDocs(root) };
+  for (const [dest, src] of copies(listing)) docs[dest] = src in docs ? docs[src] : fs.readFileSync(path.join(root, src));
+  return docs;
 }
 
 /** Write every output under `outDir`; returns the relative paths written. */
@@ -200,7 +223,7 @@ function write(outDir, root = ROOT) {
   return Object.keys(files);
 }
 
-module.exports = { outputs, render, write, readSources, repoUrl, serialize, ROOT };
+module.exports = { PLUGIN_DIR, copies, outputs, render, write, readSources, repoUrl, serialize, ROOT };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

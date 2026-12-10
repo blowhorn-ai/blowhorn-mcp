@@ -4,7 +4,8 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
-const { pngSize, frontmatter, factProblems, packFiles, RULES, rulesFor } = require("../scripts/check.js");
+const generate = require("../scripts/generate.js");
+const { pluginProblems, mcpConfigProblems, proseWords, pngSize, frontmatter, factProblems, packFiles, RULES, rulesFor } = require("../scripts/check.js");
 
 const broken = (line) => RULES.filter(([, re]) => re.test(line)).map(([rule]) => rule);
 
@@ -90,4 +91,90 @@ test("factProblems requires package.json's plain version, homepage and repositor
   assert.ok(problems.some((p) => p.includes("version") && p.includes("1.0.0-rc.1")));
   assert.ok(problems.some((p) => p.includes("homepage")));
   assert.ok(problems.some((p) => p.includes("repository.url")));
+});
+
+const PLUGIN = path.join(__dirname, "..", generate.PLUGIN_DIR);
+
+/** A minimal PNG header, `size` px square. */
+function png(size) {
+  const buf = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(buf);
+  buf.write("IHDR", 12, "ascii");
+  buf.writeUInt32BE(size, 16);
+  buf.writeUInt32BE(size, 20);
+  return buf;
+}
+const file = (p, content = "x", extra = {}) => {
+  const bytes = Buffer.isBuffer(content) ? content : Buffer.from(content);
+  return { path: p, isSymlink: false, mode: 0o644, size: bytes.length, bytes, ...extra };
+};
+const README = file("README.md", Array.from({ length: 50 }, (_, i) => `word${i}`).join(" "));
+const MCP = JSON.stringify({ mcpServers: { blowhorn: { type: "http", url: "https://mcp.blowhorn.ai" } } });
+const goodPlugin = () => [file(".claude-plugin/plugin.json", "{}"), file(".claude-plugin/icon.png", png(512)), file(".mcp.json", MCP), file("skills/blowhorn/SKILL.md", "# s"), file("LICENSE", "license"), README];
+const withExtra = (...extra) => pluginProblems([...goodPlugin(), ...extra]).join("\n");
+
+test("pluginProblems passes a minimal shippable plugin folder", () => {
+  assert.deepStrictEqual(pluginProblems(goodPlugin()), []);
+});
+
+test("pluginProblems names each thing a plugin folder must not hold", () => {
+  assert.match(withExtra(file("AGENTS.md")), /AGENTS\.md: does not belong/);
+  assert.match(withExtra(file("package.json", "{}")), /package\.json: does not belong/);
+  assert.match(withExtra(file("skills/link.md", "x", { isSymlink: true, bytes: null })), /link\.md: is a symlink/);
+  assert.match(withExtra(file("tool.json", "{}", { mode: 0o755 })), /tool\.json: has an executable bit/);
+  assert.match(withExtra(file("archive.zip")), /archive\.zip: type ".zip" is not allowed/);
+  assert.match(withExtra(file("bin/run.json", "{}")), /must not be under/);
+  assert.match(withExtra(file("notes", "x")), /type "none" is not allowed/);
+  assert.match(withExtra(file(".hidden.md")), /hidden files/);
+  assert.match(withExtra(file("my file.md")), /names may use only/);
+  assert.match(withExtra(file("big.md", Buffer.alloc(256 * 1024))), /big\.md: is 262144 bytes/);
+  assert.match(withExtra(file("broken.png", "not a png")), /broken\.png: is not a complete PNG/);
+});
+
+test("pluginProblems requires its files, a real README and a square 512 to 2048 px icon", () => {
+  assert.match(pluginProblems(goodPlugin().filter((f) => f.path !== "LICENSE")).join("\n"), /LICENSE: missing/);
+  assert.match(pluginProblems(goodPlugin().filter((f) => f.path !== ".claude-plugin/plugin.json")).join("\n"), /plugin\.json: missing/);
+  assert.match(pluginProblems([...goodPlugin().filter((f) => f.path !== "README.md"), file("README.md", "Too short.")]).join("\n"), /at least 40 words/);
+  const fenced = "```\n" + "word ".repeat(100) + "\n```\nshort";
+  assert.ok(proseWords(fenced) <= 1);
+  assert.match(pluginProblems([...goodPlugin().filter((f) => f.path !== "README.md"), file("README.md", fenced)]).join("\n"), /at least 40 words/);
+  const icon = (img) => pluginProblems([...goodPlugin().filter((f) => !f.path.endsWith("icon.png")), file(".claude-plugin/icon.png", img)]).join("\n");
+  assert.match(icon(png(256)), /icon must be square/);
+  assert.match(icon(png(4096)), /icon must be square/);
+  const wide = png(512);
+  wide.writeUInt32BE(600, 20);
+  assert.match(icon(wide), /512x600/);
+  assert.strictEqual(icon(png(2048)), "");
+});
+
+test("mcpConfigProblems wants an https remote of an allowed type with no headers, env or local command", () => {
+  assert.deepStrictEqual(mcpConfigProblems(MCP), []);
+  const server = (s) => JSON.stringify({ mcpServers: { blowhorn: s } });
+  assert.match(mcpConfigProblems(server({ type: "http", url: "https://mcp.blowhorn.ai", headers: { Authorization: "x" } })).join(), /must not set "headers"/);
+  assert.match(mcpConfigProblems(server({ type: "http", url: "https://mcp.blowhorn.ai", env: {} })).join(), /"env"/);
+  assert.match(mcpConfigProblems(server({ command: "npx", args: ["x"] })).join(), /"command"/);
+  assert.match(mcpConfigProblems(server({ type: "http", url: "http://mcp.blowhorn.ai" })).join(), /url must be https/);
+  assert.match(mcpConfigProblems(server({ type: "stdio", url: "https://x.test" })).join(), /type must be one of/);
+  assert.match(mcpConfigProblems("{").join(), /\.mcp\.json:/);
+  assert.match(pluginProblems([...goodPlugin().filter((f) => f.path !== ".mcp.json"), file(".mcp.json", server({ type: "http", url: "https://x.test", headers: {} }))]).join(), /must not set "headers"/);
+});
+
+test("the real plugins/claude folder is shippable and its copies are byte-identical to their sources", () => {
+  const files = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else {
+        const st = fs.lstatSync(full);
+        files.push({ path: path.relative(PLUGIN, full).split(path.sep).join("/"), isSymlink: st.isSymbolicLink(), mode: st.mode & 0o777, size: st.size, bytes: fs.readFileSync(full) });
+      }
+    }
+  };
+  walk(PLUGIN);
+  assert.deepStrictEqual(pluginProblems(files), []);
+  const { listing } = generate.readSources();
+  for (const [dest, src] of generate.copies(listing)) {
+    assert.deepStrictEqual(fs.readFileSync(path.join(__dirname, "..", dest)), fs.readFileSync(path.join(__dirname, "..", src)), dest);
+  }
 });

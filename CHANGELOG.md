@@ -5,6 +5,15 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Claude plugin directory: the Claude plugin moves to its own minimal folder,
+  `plugins/claude/` (the path to enter in the submission form), because the
+  directory validator rejected the repo root. `scripts/generate.js` writes its
+  manifest (no `icon` field; the directory reads `.claude-plugin/icon.png`),
+  `.mcp.json` and byte copies of the icon, `LICENSE` and the skill; `make
+  check` compares them as bytes. A new `make check-plugin` enforces the
+  directory's folder rules. The root `.claude-plugin/plugin.json` is gone; the
+  marketplace entry's source is `./plugins/claude`, so the install line is
+  unchanged.
 - Gemini CLI extension: the hosted server entry in `gemini-extension.json`
   now says `"type": "http"`, so Gemini CLI connects over Streamable HTTP
   and never falls back to SSE. Without `type`, Gemini CLI tries Streamable

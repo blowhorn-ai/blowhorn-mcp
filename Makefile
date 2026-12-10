@@ -10,7 +10,7 @@ TAG     := v$(VERSION)
 # land on npm's `latest` tag by accident.
 REQUIRE_PLAIN_VERSION = @printf '%s' "$(VERSION)" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$$' || { echo "$@: version $(VERSION) in package.json is not plain X.Y.Z"; exit 1; }
 
-.PHONY: install generate check check-drift validate check-copy check-skill check-facts check-logo test check-pack schemas-refresh release publish \
+.PHONY: install generate check check-drift validate check-copy check-skill check-facts check-logo check-plugin test check-pack schemas-refresh release publish \
 	cut-release check-cloud-version hosted-install hosted-check hosted-smoke hosted-smoke-login hosted-schemas-refresh hosted-require-node hosted-deploy hosted-deploy-staging
 
 ## install: dev tooling (Ajv) into tools/node_modules. The root package has
@@ -29,7 +29,7 @@ generate: tools/node_modules/ajv/package.json
 	node scripts/generate.js
 
 ## check: everything CI checks.
-check: check-drift validate check-copy check-skill check-facts check-logo test check-pack hosted-check
+check: check-drift validate check-copy check-skill check-facts check-logo check-plugin test check-pack hosted-check
 	@echo "make check: all checks passed"
 
 check-drift: tools/node_modules/ajv/package.json
@@ -49,6 +49,9 @@ check-facts:
 
 check-logo:
 	node scripts/check.js logo
+
+check-plugin:
+	node scripts/check.js plugin
 
 test: tools/node_modules/ajv/package.json
 	npm test --silent

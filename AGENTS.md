@@ -5,12 +5,22 @@ Notes for coding agents working in this repo.
 - **Vision**: `VISION.md` is the acceptance policy for this repo. Read it
   before a change that widens the edge, adds a tool or changes sign-in, and
   hold the change to its "aligns" and "resisted" tests.
-- **Generated files**: `server.json`, `.claude-plugin/plugin.json`,
+- **Generated files**: `server.json`, `plugins/claude/.claude-plugin/plugin.json`,
+  `plugins/claude/.claude-plugin/icon.png`, `plugins/claude/.mcp.json`,
+  `plugins/claude/LICENSE`, `plugins/claude/skills/blowhorn/SKILL.md`,
   `.claude-plugin/marketplace.json`, `.mcp.json`, `.cursor-plugin/plugin.json`,
   `.cursor-plugin/mcp.json`, `mcp.json`, `plugin.json`, `.github/plugin/marketplace.json`,
   `gemini-extension.json` and `glama.json` are written by
   `scripts/generate.js` from `listing/listing.json` and `package.json`. Never
   edit them by hand: change the source, run `make generate`, commit both.
+- **`plugins/claude/`** is the Claude plugin, a generated, self-contained
+  folder: the Claude plugin directory reads only that folder and bans
+  symlinks, so the icon, `LICENSE` and `SKILL.md` are byte copies (the root
+  `skills/` stays the source for the other packages) listed in `copies()` in
+  `scripts/generate.js`, and `make check` fails when one drifts. Only its
+  `README.md` is hand-written. Never add a `package.json`, `AGENTS.md`,
+  `CLAUDE.md`, scripts, `bin/` or symlinks there; `make check-plugin` enforces
+  what the directory accepts.
 - **Generated doc regions**: the `<!-- BEGIN GENERATED hosted-tools:... -->`
   blocks in `README.md`, `llms-install.md`, `skills/blowhorn/SKILL.md` and
   `hosted/README.md` (tool tables, tool counts, Cloud version floors) are
@@ -23,7 +33,7 @@ Notes for coding agents working in this repo.
   generate`; see `hosted/README.md` Tool floors.
 - **Check before you finish**: run `make check`. It fails on drift between
   the sources and the generated files, schema errors, copy rule breaks, a bad
-  skill frontmatter, docs that disagree with `listing/listing.json`'s
+  skill frontmatter, a `plugins/claude/` folder the plugin directory would refuse, docs that disagree with `listing/listing.json`'s
   `minimumAppVersion` or `urls`, a wrong logo size, failing tests, or a tarball holding
   anything but the launcher.
 - **Copy rules** (all text files except `LICENSE`, `schemas/vendor/` and
@@ -97,7 +107,6 @@ Notes for coding agents working in this repo.
   from here.
 - **Tests** run behavior (execute scripts and the launcher, parse output);
   never grep source code.
-- **Project MCP server**: the repo root is the Claude Code plugin root, so
-  Claude Code in this repo offers a project `blowhorn` MCP server from
-  `.mcp.json`. It is the hosted server at `https://mcp.blowhorn.ai`.
+- **Project MCP server**: Claude Code in this repo offers a project
+  `blowhorn` MCP server from the root `.mcp.json`. It is the hosted server at `https://mcp.blowhorn.ai`.
   Sign in with OAuth when the client asks.

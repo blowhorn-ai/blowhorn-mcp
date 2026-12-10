@@ -412,8 +412,9 @@ a tool count or names a tool or scope the contract does not serve.
 | `lib/launcher-common.js` | Launcher core, shared with the private repo's blowhorn-axi launcher | no |
 | `listing/listing.json` | The one source of truth for listing facts | no (source) |
 | `server.json` | MCP Registry entry | yes |
-| `.claude-plugin/plugin.json`, `.mcp.json` | Claude Code plugin | yes |
-| `.claude-plugin/marketplace.json` | Claude Code marketplace `blowhorn` | yes |
+| `plugins/claude/` | The Claude plugin, a self-contained folder for the Claude plugin directory: `.claude-plugin/plugin.json`, `.mcp.json`, and byte copies of the icon, `LICENSE` and `skills/blowhorn/SKILL.md` (`make check-plugin` holds it to the directory's rules). Only its `README.md` is hand-written | yes, except `README.md` |
+| `.claude-plugin/marketplace.json` | Claude Code marketplace `blowhorn`, sourced from `plugins/claude` | yes |
+| `.mcp.json` | Project-scoped hosted server for Claude Code opened in this repo | yes |
 | `.cursor-plugin/plugin.json`, `.cursor-plugin/mcp.json` | Cursor plugin. The MCP config is the hosted URL | yes |
 | `mcp.json` | Agent Plugins 1.0 MCP config (GitHub Copilot CLI). Streamable HTTP to the hosted server | yes |
 | `plugin.json` | Agent Plugins 1.0 manifest (GitHub Copilot CLI) | yes |
@@ -421,7 +422,7 @@ a tool count or names a tool or scope the contract does not serve.
 | `gemini-extension.json` | Gemini CLI extension | yes |
 | `glama.json` | Glama maintainers | yes |
 | `README.md` | This file | regions |
-| `skills/blowhorn/SKILL.md` | Agent skill, found by the Claude, Cursor, Copilot and Gemini packages | regions |
+| `skills/blowhorn/SKILL.md` | Agent skill, found by the Cursor, Copilot and Gemini packages, and the source of the Claude plugin folder's copy | regions |
 | `llms-install.md` | Install steps for Cline | regions |
 | `assets/` | Official Blowhorn app icon, SVG and 512x512 PNG | no |
 | `schemas/*.schema.json` | Our schemas for listing.json, Cursor, Gemini, the Copilot marketplace and plugin mcp.json files | no |
@@ -437,7 +438,7 @@ The hosted/ folder holds the public MCP edge, a transport proxy for the hosted s
 ```bash
 make install   # dev tooling into tools/node_modules and hosted/node_modules
 make generate  # rewrite the generated files and the hosted-tools regions of the docs
-make check     # what CI runs: drift, schemas, copy rules, skill, docs facts, logo, tests, tarball, hosted/
+make check     # what CI runs: drift, schemas, copy rules, skill, docs facts, logo, plugin folder, tests, tarball, hosted/
 ```
 
 `npm test` runs the same tests as `make test`; `npm run check` runs

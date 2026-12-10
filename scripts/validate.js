@@ -29,9 +29,10 @@ const toolRequire = createRequire(path.join(ROOT, "tools", "package.json"));
 const SCHEMAS = {
   "listing/listing.json": "schemas/listing.schema.json",
   "server.json": "schemas/vendor/mcp-server.schema.json",
-  ".claude-plugin/plugin.json": "schemas/vendor/claude-code-plugin-manifest.schema.json",
+  "plugins/claude/.claude-plugin/plugin.json": "schemas/vendor/claude-code-plugin-manifest.schema.json",
   ".claude-plugin/marketplace.json": "schemas/vendor/claude-code-marketplace.schema.json",
   ".mcp.json": "schemas/mcp-config.schema.json",
+  "plugins/claude/.mcp.json": "schemas/mcp-config.schema.json",
   ".cursor-plugin/plugin.json": "schemas/cursor-plugin.schema.json",
   ".cursor-plugin/mcp.json": "schemas/mcp-config.schema.json",
   "mcp.json": ["schemas/mcp-config.schema.json", "schemas/vendor/agent-plugins-mcp.schema.json"],

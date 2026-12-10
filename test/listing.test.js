@@ -22,8 +22,9 @@ function generated() {
 
 const OUT = generated();
 const read = (file) => JSON.parse(fs.readFileSync(path.join(OUT, file), "utf8"));
-const MANIFESTS = ["server.json", ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json", ".cursor-plugin/plugin.json", "plugin.json", ".github/plugin/marketplace.json", "gemini-extension.json"];
-const GENERATED = [...MANIFESTS, ".mcp.json", ".cursor-plugin/mcp.json", "mcp.json", "glama.json"];
+const CLAUDE_PLUGIN = "plugins/claude/.claude-plugin/plugin.json";
+const MANIFESTS = ["server.json", CLAUDE_PLUGIN, ".claude-plugin/marketplace.json", ".cursor-plugin/plugin.json", "plugin.json", ".github/plugin/marketplace.json", "gemini-extension.json"];
+const GENERATED = [...MANIFESTS, ".mcp.json", "plugins/claude/.mcp.json", ".cursor-plugin/mcp.json", "mcp.json", "glama.json"];
 
 test("every generated file is stable 2-space JSON with a trailing newline, and validates against its schema", () => {
   for (const file of GENERATED) {
@@ -70,19 +71,30 @@ test("every manifest's version equals the package version", () => {
   }
 });
 
-test("Claude Code plugin: .mcp.json connects to the hosted server", () => {
-  const doc = read(".mcp.json");
-  assert.strictEqual(doc.$schema, undefined);
-  const server = doc.mcpServers.blowhorn;
-  assert.deepStrictEqual(server, { type: "http", url: "https://mcp.blowhorn.ai" });
+test("Claude Code plugin: both .mcp.json files connect to the hosted server", () => {
+  for (const file of [".mcp.json", "plugins/claude/.mcp.json"]) {
+    const doc = read(file);
+    assert.strictEqual(doc.$schema, undefined, file);
+    assert.deepStrictEqual(doc.mcpServers.blowhorn, { type: "http", url: "https://mcp.blowhorn.ai" }, file);
+  }
 });
 
-test("Claude Code marketplace: plugin blowhorn sourced from this repo's root, named like the plugin manifest", () => {
+test("Claude Code plugin: the manifest names no icon, the folder carries byte copies, and the old root manifest is gone", () => {
+  assert.strictEqual(read(CLAUDE_PLUGIN).icon, undefined);
+  assert.strictEqual(read(CLAUDE_PLUGIN).privacyPolicyUrl, LISTING.urls.privacy);
+  assert.ok(!fs.existsSync(path.join(OUT, ".claude-plugin", "plugin.json")));
+  assert.deepStrictEqual(fs.readFileSync(path.join(OUT, "plugins/claude/.claude-plugin/icon.png")), fs.readFileSync(path.join(ROOT, LISTING.logo.png)));
+  assert.deepStrictEqual(fs.readFileSync(path.join(OUT, "plugins/claude/LICENSE")), fs.readFileSync(path.join(ROOT, "LICENSE")));
+  assert.deepStrictEqual(fs.readFileSync(path.join(OUT, "plugins/claude/skills/blowhorn/SKILL.md")), fs.readFileSync(path.join(OUT, "skills/blowhorn/SKILL.md")));
+});
+
+test("Claude Code marketplace: plugin blowhorn sourced from plugins/claude, named like the plugin manifest", () => {
   const market = read(".claude-plugin/marketplace.json");
   assert.strictEqual(market.name, "blowhorn");
   assert.strictEqual(market.plugins.length, 1);
-  assert.strictEqual(market.plugins[0].name, read(".claude-plugin/plugin.json").name);
-  assert.ok(fs.existsSync(path.join(ROOT, market.plugins[0].source, ".claude-plugin", "plugin.json")));
+  assert.strictEqual(market.plugins[0].name, read(CLAUDE_PLUGIN).name);
+  assert.strictEqual(market.plugins[0].source, "./plugins/claude");
+  assert.ok(fs.existsSync(path.join(OUT, market.plugins[0].source, ".claude-plugin", "plugin.json")));
 });
 
 test("Cursor plugin: .cursor-plugin/mcp.json connects to the hosted server and names no local command", () => {
@@ -112,7 +124,7 @@ test("Agent Plugins mcp.json connects to the hosted server over streamable HTTP"
 
 test("Agent Plugins plugin.json declares the 1.0 schema and matches the other manifests", () => {
   const plugin = read("plugin.json");
-  const claude = read(".claude-plugin/plugin.json");
+  const claude = read(CLAUDE_PLUGIN);
   assert.strictEqual(plugin.$schema, "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json");
   assert.strictEqual(plugin.name, LISTING.slug);
   assert.strictEqual(plugin.name, claude.name);
@@ -163,7 +175,7 @@ test("Cursor plugin: author is the maintainer, logo is the official PNG, other m
   assert.deepStrictEqual(plugin.author, { name: LISTING.author.maintainerName, email: LISTING.author.email });
   assert.strictEqual(plugin.logo, LISTING.logo.png);
   assert.ok(fs.statSync(path.join(ROOT, plugin.logo)).isFile());
-  assert.strictEqual(read(".claude-plugin/plugin.json").author.name, "Blowhorn");
+  assert.strictEqual(read(CLAUDE_PLUGIN).author.name, "Blowhorn");
   assert.strictEqual(read("plugin.json").author.name, "Blowhorn");
 });
 
