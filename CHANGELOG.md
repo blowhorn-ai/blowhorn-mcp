@@ -39,6 +39,12 @@ launcher's, which every listing file follows.
   README, llms-install, listing copy, `hosted/README.md` and the Tool
   contract section of MAINTAINERS.md follow, and stale claims go: read
   scopes are enforced, and the server offers resources and prompts.
+- Docs: the README sets up Claude Desktop with a custom connector under
+  Connectors, not a `claude_desktop_config.json` entry. Claude Desktop skips
+  an entry with a URL and no command in that file.
+- Docs: the Cline entry in `llms-install.md` sets
+  `"type": "streamableHttp"`. Without it Cline falls back to its legacy SSE
+  transport, which the hosted server does not speak.
 
 ## 1.5.0
 
