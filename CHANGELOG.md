@@ -22,7 +22,7 @@ launcher's, which every listing file follows.
 - Claude plugin directory readiness (#5): the npm launcher moves from
   `bin/blowhorn-mcp.js` to `launcher/blowhorn-mcp.js`, because claude.ai
   refuses a plugin with files in `bin/`. The installed command is still
-  `blowhorn-mcp`. the plugin manifest gains `privacyPolicyUrl` (the
+  `blowhorn-mcp`. The plugin manifest gains `privacyPolicyUrl` (the
   listing's privacy URL) and the listing logo ships as
   `plugins/claude/.claude-plugin/icon.png` (no manifest `icon` field), and
   `claude plugin validate plugins/claude` now reports nothing.
