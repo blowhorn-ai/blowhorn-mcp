@@ -22,9 +22,10 @@ launcher's, which every listing file follows.
 - Claude plugin directory readiness (#5): the npm launcher moves from
   `bin/blowhorn-mcp.js` to `launcher/blowhorn-mcp.js`, because claude.ai
   refuses a plugin with files in `bin/`. The installed command is still
-  `blowhorn-mcp`. `.claude-plugin/plugin.json` gains `icon` (the listing
-  logo) and `privacyPolicyUrl` (the listing's privacy URL), and
-  `claude plugin validate .` now reports nothing.
+  `blowhorn-mcp`. the plugin manifest gains `privacyPolicyUrl` (the
+  listing's privacy URL) and the listing logo ships as
+  `plugins/claude/.claude-plugin/icon.png` (no manifest `icon` field), and
+  `claude plugin validate plugins/claude` now reports nothing.
 - Hosted tool contract catches up with Cloud: `hosted/schemas/hosted-mcp-tools.json`
   records every tool Cloud's catalog serves, each with its scope, a
   `sensitive` flag (its destructive hint) and a `planGated` flag, and two

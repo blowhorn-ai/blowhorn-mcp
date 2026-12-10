@@ -70,6 +70,7 @@ const good = {
   "README.md": "https://e.test/setup https://e.test/privacy https://e.test/terms",
   "MAINTAINERS.md": "Blowhorn 1.2.3. https://e.test/support https://e.test/download",
 };
+good["plugins/claude/README.md"] = "https://e.test/docs https://e.test/setup https://e.test/privacy https://e.test/terms https://e.test/support";
 const pkg = { version: "1.0.0", homepage: "https://e.test/docs", repository: { type: "git", url: "git+https://github.com/blowhorn-ai/blowhorn-mcp.git" } };
 
 test("factProblems passes docs that match the listing and names each mismatch", () => {
@@ -79,6 +80,10 @@ test("factProblems passes docs that match the listing and names each mismatch", 
   assert.strictEqual(problems.length, 2, problems.join("\n"));
   assert.ok(problems.some((p) => p.includes("MAINTAINERS.md") && p.includes("1.2.3")));
   assert.ok(problems.some((p) => p.includes("urls.download")));
+  const drifted = { ...good, "plugins/claude/README.md": "https://e.test/docs https://e.test/setup https://e.test/privacy https://e.test/terms" };
+  const readmeProblems = factProblems(listing, pkg, (f) => drifted[f]);
+  assert.strictEqual(readmeProblems.length, 1, readmeProblems.join("\n"));
+  assert.ok(readmeProblems[0].includes("plugins/claude/README.md") && readmeProblems[0].includes("urls.support"));
 });
 
 test("factProblems requires package.json's plain version, homepage and repository", () => {

@@ -178,6 +178,8 @@ function skill() {
 const VERSION_DOCS = ["MAINTAINERS.md"];
 const URL_DOCS = ["README.md", "MAINTAINERS.md"];
 const DOC_URLS = ["setup", "privacy", "terms", "support", "download"];
+const PLUGIN_README = "plugins/claude/README.md";
+const PLUGIN_README_URLS = ["docs", "setup", "privacy", "terms", "support"];
 const REPOSITORY = "https://github.com/blowhorn-ai/blowhorn-mcp";
 
 /**
@@ -201,6 +203,10 @@ function factProblems(listing, pkg, readDoc) {
   for (const key of DOC_URLS) {
     const url = listing.urls[key];
     if (!docs.some((text) => text.includes(url))) problems.push(`  urls.${key} ${url}: in neither ${URL_DOCS.join(" nor ")}`);
+  }
+  const pluginReadme = readDoc(PLUGIN_README);
+  for (const key of PLUGIN_README_URLS) {
+    if (!pluginReadme.includes(listing.urls[key])) problems.push(`  ${PLUGIN_README}: does not carry urls.${key} ${listing.urls[key]}`);
   }
   return problems;
 }
