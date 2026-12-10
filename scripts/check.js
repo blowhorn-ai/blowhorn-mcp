@@ -370,7 +370,7 @@ function pack() {
 
 const CHECKS = { drift, copy, skill, facts, logo, plugin, pack };
 
-module.exports = { pluginProblems, mcpConfigProblems, proseWords, pngSize, frontmatter, factProblems, toolCopyProblems, packFiles, RULES, rulesFor };
+module.exports = { pluginProblems, mcpConfigProblems, proseWords, pngSize, frontmatter, factProblems, toolCopyProblems, pluginFiles, packFiles, RULES, rulesFor };
 
 if (require.main === module) {
   const names = process.argv.slice(2);

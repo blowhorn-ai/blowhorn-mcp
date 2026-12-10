@@ -140,7 +140,8 @@ function outputs(listing, pkg) {
     },
 
     // Agent Plugins 1.0, which GitHub Copilot CLI installs. plugin.json at the
-    // repo root takes precedence over .claude-plugin/plugin.json. Skills stay
+    // repo root is the Copilot CLI manifest; the Claude manifest lives in
+    // plugins/claude. Skills stay
     // at skills/<name>/SKILL.md. No agents, hooks, or other Copilot-only components.
     "plugin.json": {
       $schema: "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",

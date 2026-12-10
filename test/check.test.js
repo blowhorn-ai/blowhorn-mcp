@@ -4,8 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
-const generate = require("../scripts/generate.js");
-const { pluginProblems, mcpConfigProblems, proseWords, pngSize, frontmatter, factProblems, packFiles, RULES, rulesFor } = require("../scripts/check.js");
+const { pluginProblems, pluginFiles, mcpConfigProblems, proseWords, pngSize, frontmatter, factProblems, packFiles, RULES, rulesFor } = require("../scripts/check.js");
 
 const broken = (line) => RULES.filter(([, re]) => re.test(line)).map(([rule]) => rule);
 
@@ -93,8 +92,6 @@ test("factProblems requires package.json's plain version, homepage and repositor
   assert.ok(problems.some((p) => p.includes("repository.url")));
 });
 
-const PLUGIN = path.join(__dirname, "..", generate.PLUGIN_DIR);
-
 /** A minimal PNG header, `size` px square. */
 function png(size) {
   const buf = Buffer.alloc(33);
@@ -159,22 +156,6 @@ test("mcpConfigProblems wants an https remote of an allowed type with no headers
   assert.match(pluginProblems([...goodPlugin().filter((f) => f.path !== ".mcp.json"), file(".mcp.json", server({ type: "http", url: "https://x.test", headers: {} }))]).join(), /must not set "headers"/);
 });
 
-test("the real plugins/claude folder is shippable and its copies are byte-identical to their sources", () => {
-  const files = [];
-  const walk = (dir) => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name);
-      if (entry.isDirectory()) walk(full);
-      else {
-        const st = fs.lstatSync(full);
-        files.push({ path: path.relative(PLUGIN, full).split(path.sep).join("/"), isSymlink: st.isSymbolicLink(), mode: st.mode & 0o777, size: st.size, bytes: fs.readFileSync(full) });
-      }
-    }
-  };
-  walk(PLUGIN);
-  assert.deepStrictEqual(pluginProblems(files), []);
-  const { listing } = generate.readSources();
-  for (const [dest, src] of generate.copies(listing)) {
-    assert.deepStrictEqual(fs.readFileSync(path.join(__dirname, "..", dest)), fs.readFileSync(path.join(__dirname, "..", src)), dest);
-  }
+test("the real plugins/claude folder is shippable", () => {
+  assert.deepStrictEqual(pluginProblems(pluginFiles()), []);
 });
