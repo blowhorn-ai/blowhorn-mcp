@@ -308,9 +308,10 @@ macTest("runs from the published tarball's layout: launcher/ beside lib/launcher
  * %LOCALAPPDATA%\Programs\Blowhorn\resources\engine\bin. A real program is needed
  * there (a shell script cannot run on Windows), so each stand-in is a link to
  * node's own executable, and a NODE_OPTIONS --require file plays the front door's
- * part before node looks for a script. These tests run on every OS with
- * platform: "win32", since the lookup only reads `.exe` names.
+ * part before node looks for a script. The lookup joins
+ * paths the Windows way, which no other OS's filesystem can serve, so these run on Windows only.
  */
+const winTest = (name, fn) => test(name, { skip: !ON_WINDOWS && "the Windows route joins paths the Windows way" }, fn);
 let nodeCopy;
 function exeAt(file) {
   nodeCopy ??= (() => {
@@ -353,7 +354,7 @@ function winInstall() {
 }
 const winResolve = (argv, env, extra = {}) => L.resolveServer(argv, { env, home: scratch(), platform: "win32", ...extra });
 
-test("windows: no install is blowhorn_missing, naming the engine folder it looked in", () => {
+winTest("windows: no install is blowhorn_missing, naming the engine folder it looked in", () => {
   const { local, bin, env } = winInstall();
   const server = winResolve([], env);
   assert.strictEqual(server.file, undefined);
@@ -363,7 +364,7 @@ test("windows: no install is blowhorn_missing, naming the engine folder it looke
   assert.ok(local);
 });
 
-test("windows: the app's blowhorn.exe serves MCP, with argv, stdin and the exit code passed through", () => {
+winTest("windows: the app's blowhorn.exe serves MCP, with argv, stdin and the exit code passed through", () => {
   const { bin, env } = winInstall();
   const door = exeAt(path.join(bin, "blowhorn.exe"));
   const server = winResolve(["--list-tools"], { ...env, NODE_OPTIONS: stubOptions(true) });
@@ -374,14 +375,14 @@ test("windows: the app's blowhorn.exe serves MCP, with argv, stdin and the exit 
   assert.match(r.stdout, /^argv:mcp-server --list-tools\nBLOWHORN_MCP_CLI:unset\nping\n/);
 });
 
-test("windows: a BLOWHORN_MCP_CLI the user set reaches the server as given", () => {
+winTest("windows: a BLOWHORN_MCP_CLI the user set reaches the server as given", () => {
   const { bin, env } = winInstall();
   exeAt(path.join(bin, "blowhorn.exe"));
   const server = winResolve([], { ...env, NODE_OPTIONS: stubOptions(true), BLOWHORN_MCP_CLI: "C:/mine/blowhorn.exe" });
   assert.match(execute(server).stdout, /\nBLOWHORN_MCP_CLI:C:\/mine\/blowhorn.exe\n/);
 });
 
-test("windows: blowhorn-mcp.exe, the app's own launcher, is preferred and gets argv unchanged", () => {
+winTest("windows: blowhorn-mcp.exe, the app's own launcher, is preferred and gets argv unchanged", () => {
   const { bin, env } = winInstall();
   exeAt(path.join(bin, "blowhorn.exe"));
   const shim = exeAt(path.join(bin, "blowhorn-mcp.exe"));
@@ -390,7 +391,7 @@ test("windows: blowhorn-mcp.exe, the app's own launcher, is preferred and gets a
   assert.deepStrictEqual(server.args, ["--list-tools"]);
 });
 
-test("windows: a launcher loop skips blowhorn-mcp.exe and serves through blowhorn.exe", () => {
+winTest("windows: a launcher loop skips blowhorn-mcp.exe and serves through blowhorn.exe", () => {
   const { bin, env } = winInstall();
   exeAt(path.join(bin, "blowhorn-mcp.exe"));
   const door = exeAt(path.join(bin, "blowhorn.exe"));
@@ -399,14 +400,14 @@ test("windows: a launcher loop skips blowhorn-mcp.exe and serves through blowhor
   assert.deepStrictEqual(server.args, ["mcp-server"]);
 });
 
-test("windows: npm's own shims (.cmd, .ps1, no extension) are never run as the app", () => {
+winTest("windows: npm's own shims (.cmd, .ps1, no extension) are never run as the app", () => {
   const { bin, env } = winInstall();
   for (const name of ["blowhorn-mcp.cmd", "blowhorn-mcp.ps1", "blowhorn-mcp", "blowhorn.cmd"]) write(path.join(bin, name), "@echo off\n");
   const server = winResolve([], env);
   assert.match(server.error, /code: blowhorn_missing/);
 });
 
-test("windows: an older blowhorn.exe with no mcp-server is asked once and refused, with an update hint", () => {
+winTest("windows: an older blowhorn.exe with no mcp-server is asked once and refused, with an update hint", () => {
   const { bin, env } = winInstall();
   const door = exeAt(path.join(bin, "blowhorn.exe"));
   const server = winResolve([], { ...env, NODE_OPTIONS: stubOptions(false) });
@@ -416,7 +417,7 @@ test("windows: an older blowhorn.exe with no mcp-server is asked once and refuse
   assert.match(server.error, /Update or reinstall Blowhorn from https:\/\/blowhorn.ai\/download/);
 });
 
-test("windows: the launcher process itself serves from the install and exits with its code", { skip: !ON_WINDOWS && "spawns the launcher with the real platform" }, () => {
+winTest("windows: the launcher process itself serves from the install and exits with its code", () => {
   const { bin, local } = winInstall();
   exeAt(path.join(bin, "blowhorn.exe"));
   const r = run(["--list-tools"], { SystemRoot: process.env.SystemRoot, USERPROFILE: scratch(), LOCALAPPDATA: local, NODE_OPTIONS: stubOptions(true) }, "ping\n");
@@ -424,7 +425,7 @@ test("windows: the launcher process itself serves from the install and exits wit
   assert.match(r.stdout, /^argv:mcp-server --list-tools\nBLOWHORN_MCP_CLI:unset\nping\n/);
 });
 
-test("windows: with no install the launcher process writes blowhorn_missing to stderr and exits 1", { skip: !ON_WINDOWS && "spawns the launcher with the real platform" }, () => {
+winTest("windows: with no install the launcher process writes blowhorn_missing to stderr and exits 1", () => {
   const r = run(["--list-tools"], { SystemRoot: process.env.SystemRoot, USERPROFILE: scratch(), LOCALAPPDATA: scratch() });
   assert.strictEqual(r.status, 1);
   assert.strictEqual(r.stdout, "");
