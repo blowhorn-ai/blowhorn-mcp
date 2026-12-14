@@ -8,6 +8,14 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const L = require("../launcher/blowhorn-mcp.js");
 
+/** The macOS-route tests use shell-script stubs, symlinks and POSIX modes; Windows runs its own tests at the end. */
+const ON_WINDOWS = process.platform === "win32";
+function macTest(name, opts, fn) {
+  if (typeof opts === "function") [fn, opts] = [opts, {}];
+  const skip = ON_WINDOWS ? "macOS route: shell stubs, symlinks and POSIX modes; Windows has its own tests" : opts.skip;
+  return test(name, { ...opts, skip }, fn);
+}
+
 const BIN = path.join(__dirname, "..", "launcher", "blowhorn-mcp.js");
 
 function scratch() {
@@ -64,7 +72,7 @@ function execute(server, input = "") {
   return spawnSync(server.file, server.args, { env: server.env, input, encoding: "utf8" });
 }
 
-test("no Blowhorn app: a TOON error with install help naming every place looked, nothing resolved to run", () => {
+macTest("no Blowhorn app: a TOON error with install help naming every place looked, nothing resolved to run", () => {
   const [system, user] = [scratch(), scratch()];
   const server = L.resolveServer([], { env: {}, home: scratch(), applicationsDirs: [system, user] });
   assert.strictEqual(server.file, undefined);
@@ -73,14 +81,14 @@ test("no Blowhorn app: a TOON error with install help naming every place looked,
   assert.match(server.error, /help\[3\]:\n  Install Blowhorn from https:\/\/blowhorn.ai\/download\n  Open Blowhorn once/);
 });
 
-test("no Blowhorn app: the launcher writes its error to stderr only and exits 1", { skip: fs.existsSync("/Applications/Blowhorn.app") && "this machine has /Applications/Blowhorn.app" }, () => {
+macTest("no Blowhorn app: the launcher writes its error to stderr only and exits 1", { skip: fs.existsSync("/Applications/Blowhorn.app") && "this machine has /Applications/Blowhorn.app" }, () => {
   const r = run(["--list-tools"], { HOME: scratch() });
   assert.strictEqual(r.status, 1);
   assert.strictEqual(r.stdout, "");
   assert.match(r.stderr, /code: blowhorn_missing/);
 });
 
-test("an app without a blowhorn mcp-server says update or reinstall, naming the bundle found", () => {
+macTest("an app without a blowhorn mcp-server says update or reinstall, naming the bundle found", () => {
   const apps = scratch();
   fs.mkdirSync(path.join(apps, "Blowhorn.app", "Contents", "Resources", "engine", "bin"), { recursive: true });
   const server = L.resolveServer([], { env: {}, home: scratch(), applicationsDirs: [scratch(), apps] });
@@ -89,7 +97,7 @@ test("an app without a blowhorn mcp-server says update or reinstall, naming the 
   assert.match(server.error, /Update or reinstall Blowhorn from https:\/\/blowhorn.ai\/download/);
 });
 
-test("delegates argv, stdin, stdout and the exit code to the app's blowhorn-mcp launcher", () => {
+macTest("delegates argv, stdin, stdout and the exit code to the app's blowhorn-mcp launcher", () => {
   const home = scratch();
   write(path.join(home, ".local", "bin", "blowhorn-mcp"), '#!/bin/sh\necho "args:$*"\ncat\nexit 3\n', 0o755);
   const r = run(["--list-tools", "--verbose"], { HOME: home }, '{"jsonrpc":"2.0"}\n');
@@ -98,7 +106,7 @@ test("delegates argv, stdin, stdout and the exit code to the app's blowhorn-mcp 
   assert.strictEqual(r.stderr, "");
 });
 
-test("engine.json: runs the recorded checkout's Rust blowhorn mcp-server", () => {
+macTest("engine.json: runs the recorded checkout's Rust blowhorn mcp-server", () => {
   const home = scratch();
   const checkout = checkoutWithFrontDoor();
   engineRecord(home, { version: 1, checkout, python: "/unused/python" });
@@ -112,7 +120,7 @@ test("engine.json: runs the recorded checkout's Rust blowhorn mcp-server", () =>
   assert.deepStrictEqual(server.args, ["mcp-server", "--version"]);
 });
 
-test("engine.json: a BLOWHORN_MCP_CLI the user set reaches the recorded server as given", () => {
+macTest("engine.json: a BLOWHORN_MCP_CLI the user set reaches the recorded server as given", () => {
   const home = scratch();
   const checkout = checkoutWithFrontDoor();
   engineRecord(home, { checkout, python: "/unused/python" });
@@ -121,7 +129,7 @@ test("engine.json: a BLOWHORN_MCP_CLI the user set reaches the recorded server a
   assert.match(r.stdout, /^argv:mcp-server\nBLOWHORN_MCP_CLI:\/opt\/mine\/blowhorn\n/);
 });
 
-test("engine.json: a recorded checkout with no blowhorn mcp-server is a clear error, not a Python fallback and not the bundle", () => {
+macTest("engine.json: a recorded checkout with no blowhorn mcp-server is a clear error, not a Python fallback and not the bundle", () => {
   const home = scratch();
   const checkout = scratch();
   fs.mkdirSync(path.join(checkout, "engine"), { recursive: true });
@@ -139,7 +147,7 @@ test("engine.json: a recorded checkout with no blowhorn mcp-server is a clear er
   assert.match(r.stderr, /code: blowhorn_mcp_server_missing/);
 });
 
-test("engine.json: an older recorded blowhorn that has no mcp-server is asked once and refused", () => {
+macTest("engine.json: an older recorded blowhorn that has no mcp-server is asked once and refused", () => {
   const home = scratch();
   const checkout = scratch();
   fs.mkdirSync(path.join(checkout, "engine"), { recursive: true });
@@ -150,7 +158,7 @@ test("engine.json: an older recorded blowhorn that has no mcp-server is asked on
   assert.match(server.error, /code: blowhorn_mcp_server_missing/);
 });
 
-test("/Applications: the app's own blowhorn when engine.json is missing or unusable", () => {
+macTest("/Applications: the app's own blowhorn when engine.json is missing or unusable", () => {
   const apps = scratch();
   const engine = appBundleWithFrontDoor(apps);
   const door = path.join(engine, "bin", "blowhorn");
@@ -166,14 +174,14 @@ test("/Applications: the app's own blowhorn when engine.json is missing or unusa
   }
 });
 
-test("~/Applications: found when /Applications has no Blowhorn.app", () => {
+macTest("~/Applications: found when /Applications has no Blowhorn.app", () => {
   const home = scratch();
   const engine = appBundleWithFrontDoor(path.join(home, "Applications"));
   const server = L.resolveServer([], { env: { PATH: NO_BLOWHORN_PATH }, home, applicationsDirs: [scratch(), path.join(home, "Applications")] });
   assert.strictEqual(server.file, path.join(engine, "bin", "blowhorn"));
 });
 
-test("/Applications wins when both it and ~/Applications have a Blowhorn.app", () => {
+macTest("/Applications wins when both it and ~/Applications have a Blowhorn.app", () => {
   const home = scratch();
   const system = scratch();
   const engine = appBundleWithFrontDoor(system);
@@ -182,7 +190,7 @@ test("/Applications wins when both it and ~/Applications have a Blowhorn.app", (
   assert.strictEqual(server.file, path.join(engine, "bin", "blowhorn"));
 });
 
-test("/Applications: a bundle with its own blowhorn serves MCP through it, with no blowhorn on PATH", () => {
+macTest("/Applications: a bundle with its own blowhorn serves MCP through it, with no blowhorn on PATH", () => {
   const apps = scratch();
   const engine = appBundleWithFrontDoor(apps);
   const server = L.resolveServer(["--list-tools"], { env: { PATH: NO_BLOWHORN_PATH }, home: scratch(), applicationsDirs: [apps] });
@@ -193,14 +201,14 @@ test("/Applications: a bundle with its own blowhorn serves MCP through it, with 
   assert.strictEqual(r.stdout, "argv:mcp-server --list-tools\nBLOWHORN_MCP_CLI:unset\nping\n");
 });
 
-test("a bundle with its own blowhorn: a BLOWHORN_MCP_CLI the user set reaches it as given", () => {
+macTest("a bundle with its own blowhorn: a BLOWHORN_MCP_CLI the user set reaches it as given", () => {
   const apps = scratch();
   appBundleWithFrontDoor(apps);
   const server = L.resolveServer([], { env: { PATH: NO_BLOWHORN_PATH, BLOWHORN_MCP_CLI: "/opt/mine/blowhorn" }, home: scratch(), applicationsDirs: [apps] });
   assert.match(execute(server).stdout, /\nBLOWHORN_MCP_CLI:\/opt\/mine\/blowhorn\n/);
 });
 
-test("an older app's blowhorn that has no mcp-server is asked once and refused, with no Python fallback", () => {
+macTest("an older app's blowhorn that has no mcp-server is asked once and refused, with no Python fallback", () => {
   const apps = scratch();
   const engine = path.join(apps, "Blowhorn.app", "Contents", "Resources", "engine");
   oldFrontDoor(path.join(engine, "bin", "blowhorn"));
@@ -210,7 +218,7 @@ test("an older app's blowhorn that has no mcp-server is asked once and refused, 
   assert.match(server.error, /code: blowhorn_mcp_server_missing/);
 });
 
-test("a bundle blowhorn that is not executable is ignored: a clear error, no Python fallback", () => {
+macTest("a bundle blowhorn that is not executable is ignored: a clear error, no Python fallback", () => {
   const apps = scratch();
   const engine = path.join(apps, "Blowhorn.app", "Contents", "Resources", "engine");
   write(path.join(engine, "bin", "blowhorn"), "#!/bin/sh\n", 0o644);
@@ -220,7 +228,7 @@ test("a bundle blowhorn that is not executable is ignored: a clear error, no Pyt
   assert.match(server.error, /code: blowhorn_mcp_server_missing/);
 });
 
-test("engine.json still wins over a bundle's blowhorn: the recorded checkout serves", () => {
+macTest("engine.json still wins over a bundle's blowhorn: the recorded checkout serves", () => {
   const apps = scratch();
   appBundleWithFrontDoor(apps);
   const checkout = checkoutWithFrontDoor();
@@ -231,7 +239,7 @@ test("engine.json still wins over a bundle's blowhorn: the recorded checkout ser
   assert.deepStrictEqual(server.args, ["mcp-server"]);
 });
 
-test("engine.json: a bundled engine home serves through the bundle's bin/blowhorn", () => {
+macTest("engine.json: a bundled engine home serves through the bundle's bin/blowhorn", () => {
   const bundle = fs.realpathSync(scratch());
   const resources = path.join(bundle, "Blowhorn.app", "Contents", "Resources", "engine");
   fs.mkdirSync(path.join(resources, "engine"), { recursive: true });
@@ -246,7 +254,7 @@ test("engine.json: a bundled engine home serves through the bundle's bin/blowhor
   assert.deepStrictEqual(server.args, ["mcp-server", "--version"]);
 });
 
-test("never runs itself, or any node script, as the app's launcher", () => {
+macTest("never runs itself, or any node script, as the app's launcher", () => {
   const home = scratch();
   const bin = path.join(home, ".local", "bin");
   fs.mkdirSync(bin, { recursive: true });
@@ -263,7 +271,7 @@ test("never runs itself, or any node script, as the app's launcher", () => {
   assert.match(server.error, /code: blowhorn_missing/);
 });
 
-test("resolveServer never chooses python -m blowhorn.mcp_server", () => {
+macTest("resolveServer never chooses python -m blowhorn.mcp_server", () => {
   const home = scratch();
   const checkout = checkoutWithFrontDoor();
   engineRecord(home, { checkout, python: "/usr/bin/python3" });
@@ -279,13 +287,13 @@ test("resolveServer never chooses python -m blowhorn.mcp_server", () => {
   }
 });
 
-test("--launcher-version prints the package version", () => {
+macTest("--launcher-version prints the package version", () => {
   const r = run(["--launcher-version"], { HOME: scratch() });
   assert.strictEqual(r.status, 0);
   assert.strictEqual(r.stdout, `${require("../package.json").version}\n`);
 });
 
-test("runs from the published tarball's layout: launcher/ beside lib/launcher-common.js, lib/EngineRecord.schema.json and package.json", () => {
+macTest("runs from the published tarball's layout: launcher/ beside lib/launcher-common.js, lib/EngineRecord.schema.json and package.json", () => {
   const pkg = scratch();
   for (const file of ["package.json", "launcher/blowhorn-mcp.js", "lib/launcher-common.js", "lib/EngineRecord.schema.json"]) {
     write(path.join(pkg, file), fs.readFileSync(path.join(__dirname, "..", file)), file.startsWith("launcher/") ? 0o755 : 0o644);
@@ -293,4 +301,132 @@ test("runs from the published tarball's layout: launcher/ beside lib/launcher-co
   const r = spawnSync(process.execPath, [path.join(pkg, "launcher", "blowhorn-mcp.js"), "--launcher-version"], { env: { PATH: NO_BLOWHORN_PATH, HOME: scratch() }, encoding: "utf8" });
   assert.strictEqual(r.stderr, "");
   assert.strictEqual(r.stdout, `${require("../package.json").version}\n`);
+});
+
+/*
+ * Windows. The app's per-user install keeps blowhorn.exe and blowhorn-mcp.exe in
+ * %LOCALAPPDATA%\Programs\Blowhorn\resources\engine\bin. A real program is needed
+ * there (a shell script cannot run on Windows), so each stand-in is a link to
+ * node's own executable, and a NODE_OPTIONS --require file plays the front door's
+ * part before node looks for a script. These tests run on every OS with
+ * platform: "win32", since the lookup only reads `.exe` names.
+ */
+let nodeCopy;
+function exeAt(file) {
+  nodeCopy ??= (() => {
+    const master = path.join(scratch(), "node.exe");
+    fs.copyFileSync(process.execPath, master);
+    return master;
+  })();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    fs.linkSync(nodeCopy, file);
+  } catch {
+    fs.copyFileSync(nodeCopy, file);
+  }
+  fs.chmodSync(file, 0o755);
+  return file;
+}
+
+/** NODE_OPTIONS that make a node-backed .exe behave as a front door: `serves` answers the coverage check, else it refuses like an older app. */
+function stubOptions(serves) {
+  const body = serves
+    ? `if (process.argv.includes("--check-coverage")) process.exit(0);
+console.log("argv:" + [require("node:path").basename(process.argv[1]), ...process.argv.slice(2)].join(" "));
+console.log("BLOWHORN_MCP_CLI:" + (process.env.BLOWHORN_MCP_CLI ?? "unset"));
+process.stdout.write(require("node:fs").readFileSync(0));
+process.exit(6);`
+    : `console.error("Error: No such command " + process.argv[1] + "."); process.exit(2);`;
+  // NODE_OPTIONS reaches every node in the run, the launcher included: act only inside the stand-in programs.
+  const stub = write(path.join(scratch(), "stub.js"), `if (/^blowhorn(-mcp)?\.exe$/i.test(require("node:path").basename(process.execPath))) {
+${body}
+}
+`);
+  return `--require ${stub.split(path.sep).join("/")}`;
+}
+
+/** A Windows user: LOCALAPPDATA with a Blowhorn install dir inside it. */
+function winInstall() {
+  const local = scratch();
+  const bin = path.join(local, "Programs", "Blowhorn", "resources", "engine", "bin");
+  return { local, bin, env: { LOCALAPPDATA: local } };
+}
+const winResolve = (argv, env, extra = {}) => L.resolveServer(argv, { env, home: scratch(), platform: "win32", ...extra });
+
+test("windows: no install is blowhorn_missing, naming the engine folder it looked in", () => {
+  const { local, bin, env } = winInstall();
+  const server = winResolve([], env);
+  assert.strictEqual(server.file, undefined);
+  assert.match(server.error, /^error:\n  code: blowhorn_missing\n/);
+  assert.ok(server.error.includes(JSON.stringify(bin).slice(1, -1)), server.error);
+  assert.match(server.error, /Install Blowhorn from https:\/\/blowhorn.ai\/download/);
+  assert.ok(local);
+});
+
+test("windows: the app's blowhorn.exe serves MCP, with argv, stdin and the exit code passed through", () => {
+  const { bin, env } = winInstall();
+  const door = exeAt(path.join(bin, "blowhorn.exe"));
+  const server = winResolve(["--list-tools"], { ...env, NODE_OPTIONS: stubOptions(true) });
+  assert.strictEqual(path.normalize(server.file).toLowerCase(), path.normalize(door).toLowerCase());
+  assert.deepStrictEqual(server.args, ["mcp-server", "--list-tools"]);
+  const r = execute(server, "ping\n");
+  assert.strictEqual(r.status, 6);
+  assert.match(r.stdout, /^argv:mcp-server --list-tools\nBLOWHORN_MCP_CLI:unset\nping\n/);
+});
+
+test("windows: a BLOWHORN_MCP_CLI the user set reaches the server as given", () => {
+  const { bin, env } = winInstall();
+  exeAt(path.join(bin, "blowhorn.exe"));
+  const server = winResolve([], { ...env, NODE_OPTIONS: stubOptions(true), BLOWHORN_MCP_CLI: "C:/mine/blowhorn.exe" });
+  assert.match(execute(server).stdout, /\nBLOWHORN_MCP_CLI:C:\/mine\/blowhorn.exe\n/);
+});
+
+test("windows: blowhorn-mcp.exe, the app's own launcher, is preferred and gets argv unchanged", () => {
+  const { bin, env } = winInstall();
+  exeAt(path.join(bin, "blowhorn.exe"));
+  const shim = exeAt(path.join(bin, "blowhorn-mcp.exe"));
+  const server = winResolve(["--list-tools"], { ...env, NODE_OPTIONS: stubOptions(true) });
+  assert.strictEqual(server.file, shim);
+  assert.deepStrictEqual(server.args, ["--list-tools"]);
+});
+
+test("windows: a launcher loop skips blowhorn-mcp.exe and serves through blowhorn.exe", () => {
+  const { bin, env } = winInstall();
+  exeAt(path.join(bin, "blowhorn-mcp.exe"));
+  const door = exeAt(path.join(bin, "blowhorn.exe"));
+  const server = winResolve([], { ...env, NODE_OPTIONS: stubOptions(true), [require("../lib/launcher-common.js").LAUNCHER_ENV]: "1" });
+  assert.strictEqual(server.file, door);
+  assert.deepStrictEqual(server.args, ["mcp-server"]);
+});
+
+test("windows: npm's own shims (.cmd, .ps1, no extension) are never run as the app", () => {
+  const { bin, env } = winInstall();
+  for (const name of ["blowhorn-mcp.cmd", "blowhorn-mcp.ps1", "blowhorn-mcp", "blowhorn.cmd"]) write(path.join(bin, name), "@echo off\n");
+  const server = winResolve([], env);
+  assert.match(server.error, /code: blowhorn_missing/);
+});
+
+test("windows: an older blowhorn.exe with no mcp-server is asked once and refused, with an update hint", () => {
+  const { bin, env } = winInstall();
+  const door = exeAt(path.join(bin, "blowhorn.exe"));
+  const server = winResolve([], { ...env, NODE_OPTIONS: stubOptions(false) });
+  assert.strictEqual(server.file, undefined);
+  assert.match(server.error, /code: blowhorn_mcp_server_missing/);
+  assert.ok(server.error.includes(JSON.stringify(door).slice(1, -1)), server.error);
+  assert.match(server.error, /Update or reinstall Blowhorn from https:\/\/blowhorn.ai\/download/);
+});
+
+test("windows: the launcher process itself serves from the install and exits with its code", { skip: !ON_WINDOWS && "spawns the launcher with the real platform" }, () => {
+  const { bin, local } = winInstall();
+  exeAt(path.join(bin, "blowhorn.exe"));
+  const r = run(["--list-tools"], { SystemRoot: process.env.SystemRoot, USERPROFILE: scratch(), LOCALAPPDATA: local, NODE_OPTIONS: stubOptions(true) }, "ping\n");
+  assert.strictEqual(r.status, 6, r.stderr);
+  assert.match(r.stdout, /^argv:mcp-server --list-tools\nBLOWHORN_MCP_CLI:unset\nping\n/);
+});
+
+test("windows: with no install the launcher process writes blowhorn_missing to stderr and exits 1", { skip: !ON_WINDOWS && "spawns the launcher with the real platform" }, () => {
+  const r = run(["--list-tools"], { SystemRoot: process.env.SystemRoot, USERPROFILE: scratch(), LOCALAPPDATA: scratch() });
+  assert.strictEqual(r.status, 1);
+  assert.strictEqual(r.stdout, "");
+  assert.match(r.stderr, /code: blowhorn_missing/);
 });
