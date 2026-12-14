@@ -19,7 +19,7 @@
  *      (the order the app-written shim uses). Its own `blowhorn` command serves
  *      MCP (`blowhorn mcp-server`) and is also the command every tool call runs.
  *
- * On Windows it looks in the per-user install's engine folder
+ * On win32 it looks in the per-user install's engine folder
  * (`%LOCALAPPDATA%\Programs\Blowhorn\resources\engine\bin`, as blowhorn-axi does):
  * `blowhorn-mcp.exe` first (never this npm launcher, whose shims are not
  * `.exe`), then `blowhorn.exe` asked to serve MCP like route 3.
@@ -165,7 +165,7 @@ function resolveServer(argv, { env = process.env, home = os.homedir(), applicati
 }
 
 /**
- * Windows: the install's engine folder holds `blowhorn-mcp.exe` and
+ * win32: the install's engine folder holds `blowhorn-mcp.exe` and
  * `blowhorn.exe` side by side. The shim is skipped when this process was
  * itself started by a launcher, so a shim that runs this package cannot loop.
  */
