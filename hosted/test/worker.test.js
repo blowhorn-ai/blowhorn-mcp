@@ -212,7 +212,7 @@ test("OPTIONS /mcp is 204 only for an allowed origin, and never reaches Cloud", 
   assert.strictEqual(ok.res.headers.get("Access-Control-Allow-Origin"), ALLOWED);
   assert.strictEqual(ok.res.headers.get("Access-Control-Allow-Methods"), "POST, GET, DELETE");
   const allowHeaders = ok.res.headers.get("Access-Control-Allow-Headers").split(/,\s*/);
-  for (const h of ["Authorization", "Content-Type", "Accept", "Mcp-Protocol-Version", "Mcp-Session-Id", "Last-Event-ID"]) assert.ok(allowHeaders.includes(h), h);
+  for (const h of ["Authorization", "Content-Type", "Accept", "Mcp-Protocol-Version", "Mcp-Session-Id", "Last-Event-ID", "traceparent", "tracestate"]) assert.ok(allowHeaders.includes(h), h);
   assert.match(ok.res.headers.get("Access-Control-Expose-Headers"), /\bMcp-Session-Id\b/);
   assert.match(ok.res.headers.get("Access-Control-Expose-Headers"), /\bWWW-Authenticate\b/);
   assert.strictEqual((await call(new Request(MCP, { method: "OPTIONS", headers: { Origin: FOREIGN } }))).res.status, 403);

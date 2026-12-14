@@ -187,7 +187,7 @@ async function mcp(request, env, origin, route) {
       headers: {
         ...cors,
         "Access-Control-Allow-Methods": "POST, GET, DELETE",
-        "Access-Control-Allow-Headers": "Authorization, Content-Type, Accept, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID",
+        "Access-Control-Allow-Headers": "Authorization, Content-Type, Accept, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID, traceparent, tracestate",
         "Access-Control-Max-Age": "600",
       },
     });
