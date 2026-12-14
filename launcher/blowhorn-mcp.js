@@ -19,6 +19,11 @@
  *      (the order the app-written shim uses). Its own `blowhorn` command serves
  *      MCP (`blowhorn mcp-server`) and is also the command every tool call runs.
  *
+ * On win32 it looks in the per-user install's engine folder
+ * (`%LOCALAPPDATA%\Programs\Blowhorn\resources\engine\bin`, as blowhorn-axi does):
+ * `blowhorn-mcp.exe` first (never this npm launcher, whose shims are not
+ * `.exe`), then `blowhorn.exe` asked to serve MCP like route 3.
+ *
  * Routes 2 and 3 ask the binary once whether it can serve, with the server's
  * own coverage check (it reads only the tool list and exits 0 when it can);
  * a refusal, a failure or a hang past the bound is a clear error. An engine
@@ -36,7 +41,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
 // The shared launcher core, which the private repo's blowhorn-axi launcher uses too.
-const { INSTALL_URL, toon, isExecutable, findInstalledLauncher, passthrough } = require("../lib/launcher-common.js");
+const { INSTALL_URL, toon, isExecutable, findInstalledLauncher, passthrough, passthroughProgram, installDirs, programFile, isProgram, findInstalledProgram, launcherLoop } = require("../lib/launcher-common.js");
 
 const PKG = require("../package.json");
 /** Vendored from blowhorn-ai/blowhorn schemas/dist/EngineRecord.schema.json. Reads stay lenient, like the app's reader. */
@@ -132,7 +137,8 @@ function mcpServerMissing(detail) {
  * record for stderr) when no Blowhorn app is found or the one found cannot
  * serve. The roots are parameters so a test can point them anywhere.
  */
-function resolveServer(argv, { env = process.env, home = os.homedir(), applicationsDirs = ["/Applications", path.join(home, "Applications")], self = __filename } = {}) {
+function resolveServer(argv, { env = process.env, home = os.homedir(), applicationsDirs = ["/Applications", path.join(home, "Applications")], self = __filename, platform = process.platform } = {}) {
+  if (platform === "win32") return resolveWindows(argv, { env, home, self });
   const shim = findInstalledLauncher([path.join(home, ".local", "bin", "blowhorn-mcp")], self);
   if (shim) return { file: shim, args: argv, env };
   const checkout = recordedCheckout(home);
@@ -158,6 +164,30 @@ function resolveServer(argv, { env = process.env, home = os.homedir(), applicati
   };
 }
 
+/**
+ * win32: the install's engine folder holds `blowhorn-mcp.exe` and
+ * `blowhorn.exe` side by side. The shim is skipped when this process was
+ * itself started by a launcher, so a shim that runs this package cannot loop.
+ */
+function resolveWindows(argv, { env, home, self }) {
+  const dirs = installDirs(env, home, "win32");
+  if (!launcherLoop(env)) {
+    const shim = findInstalledProgram(dirs.map((d) => path.win32.join(d, programFile("blowhorn-mcp", "win32"))), self, "win32");
+    if (shim) return { file: shim, args: argv, env };
+  }
+  const doors = dirs.map((d) => path.win32.join(d, programFile("blowhorn", "win32")));
+  const found = doors.find((d) => isProgram(d, "win32"));
+  const door = found ? servingFrontDoor(found, env) : null;
+  if (door) return { file: door, args: ["mcp-server", ...argv], env };
+  if (found) return mcpServerMissing(`found ${found} but not a blowhorn mcp-server inside it; this Blowhorn is damaged or predates the Rust MCP server`);
+  return {
+    error: toon(
+      [["error", { code: "blowhorn_missing", detail: `the Blowhorn app was not found (${dirs.join(" or ")}); blowhorn-mcp runs the MCP server inside it` }]],
+      [`Install Blowhorn from ${INSTALL_URL}`, "Open Blowhorn once so it finishes setting up", "Then start your MCP client again"],
+    ),
+  };
+}
+
 function main(argv) {
   if (argv[0] === "--launcher-version") {
     process.stdout.write(`${PKG.version}\n`);
@@ -168,7 +198,7 @@ function main(argv) {
     process.stderr.write(server.error);
     process.exit(1);
   }
-  passthrough(server.file, server.args, {
+  (process.platform === "win32" ? passthroughProgram : passthrough)(server.file, server.args, {
     env: server.env,
     onError: (err) => process.stderr.write(toon([["error", { code: "launch_failed", detail: `${server.file}: ${err.message}` }]], [`Update or reinstall Blowhorn from ${INSTALL_URL}`])),
   });
