@@ -3,7 +3,7 @@ name: "📄 Documentation issue"
 about: Report an issue or suggest an improvement to Blowhorn MCP documentation.
 title: "[Docs] "
 labels:
-  - documentation
+  - kind/documentation
   - language/markdown
   - help wanted
 assignees: ''

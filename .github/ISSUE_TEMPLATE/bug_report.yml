@@ -1,7 +1,7 @@
 name: "🐛 General Bug Report"
 description: "Report a bug to help improve Blowhorn MCP."
 labels:
-  - bug
+  - kind/bug
   - help wanted
 assignees: []
 
@@ -49,9 +49,7 @@ body:
       label: Host OS
       description: Which operating system are you using?
       options:
-        - Windows
         - macOS
-        - Linux
         - Other
     validations:
       required: true
@@ -61,7 +59,7 @@ body:
     attributes:
       label: OS Version
       description: Specify your operating system version.
-      placeholder: "e.g. Windows 11, macOS 15"
+      placeholder: "e.g. macOS 15"
     validations:
       required: true
 

@@ -3,7 +3,7 @@ name: "💡 Feature Request"
 about: Suggest an enhancement to Blowhorn MCP.
 title: ""
 labels:
-  - enhancement
+  - kind/enhancement
   - help wanted
 assignees: ''
 ---
