@@ -26,12 +26,13 @@
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { execFileSync } = require("node:child_process");
+const { execFileSync, execSync } = require("node:child_process");
 const generate = require("./generate.js");
 const toolsDocs = require("./tools-docs.js");
 
 const ROOT = path.join(__dirname, "..");
-const RULE_FILES = [path.relative(ROOT, __filename), "test/check.test.js"];
+// "/"-separated like the git ls-files paths rulesFor() is given, on every OS.
+const RULE_FILES = [path.relative(ROOT, __filename).split(path.sep).join("/"), "test/check.test.js"];
 
 function fail(lines) {
   process.stderr.write(`${[].concat(lines).join("\n")}\n`);
@@ -353,7 +354,8 @@ function packFiles(out, name) {
 }
 
 function pack() {
-  const out = execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  // Through a shell: on Windows npm is npm.cmd, which Node runs only from a shell.
+  const out = execSync("npm pack --dry-run --json --ignore-scripts", { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   const name = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")).name;
   let files;
   try {
