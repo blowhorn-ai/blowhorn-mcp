@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # blowhorn-mcp: the npm launcher and every marketplace listing file.
 # `make check` is what CI runs; run it before every PR.
+# Recipes quote "$(MAKE)": make may be installed under a path with spaces.
 
 REPO    := blowhorn-ai/blowhorn-mcp
 VERSION := $(shell node -p "require('./package.json').version")
@@ -22,7 +23,7 @@ install: hosted-install
 	npm ci --prefix tools --ignore-scripts --no-audit --no-fund
 
 tools/node_modules/ajv/package.json:
-	$(MAKE) install
+	"$(MAKE)" install
 
 ## generate: write every listing file from listing/listing.json and package.json.
 generate: tools/node_modules/ajv/package.json
@@ -62,7 +63,7 @@ check-pack:
 ## schemas-refresh: re-download schemas/vendor/* and rewrite SOURCES.json (network).
 schemas-refresh:
 	node scripts/schemas-refresh.js
-	$(MAKE) validate
+	"$(MAKE)" validate
 
 ## hosted-install: the gateway's packages into hosted/node_modules,
 ## wrangler included, at the versions in hosted/package-lock.json.
@@ -80,7 +81,7 @@ hosted-install:
 	npm ci --prefix hosted --ignore-scripts --engine-strict=false --no-audit --no-fund
 
 hosted/node_modules/@modelcontextprotocol/sdk/package.json:
-	$(MAKE) hosted-install
+	"$(MAKE)" hosted-install
 
 ## hosted-check: vendored schema and error registry drift, then the proxy's tests.
 hosted-check: hosted/node_modules/@modelcontextprotocol/sdk/package.json
@@ -132,16 +133,16 @@ hosted-require-node:
 ## manual path and needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the
 ## environment.
 hosted-deploy: hosted-require-node
-	$(MAKE) hosted-install
-	$(MAKE) hosted-check
+	"$(MAKE)" hosted-install
+	"$(MAKE)" hosted-check
 	cd hosted && ./node_modules/.bin/wrangler deploy --env ""
 
 ## hosted-deploy-staging: the same checks, then wrangler deploy --env staging
 ## (the blowhorn-mcp-hosted-staging Worker in front of staging Cloud). Same
 ## paths and credentials as hosted-deploy; it never touches production.
 hosted-deploy-staging: hosted-require-node
-	$(MAKE) hosted-install
-	$(MAKE) hosted-check
+	"$(MAKE)" hosted-install
+	"$(MAKE)" hosted-check
 	cd hosted && ./node_modules/.bin/wrangler deploy --env staging
 
 ## check-cloud-version: compare production Cloud's live /api/system/version to
@@ -196,5 +197,5 @@ publish:
 ## version. MIN_CLOUD_VERSION is required.
 cut-release: release
 	@started=$$(date -u +%Y-%m-%dT%H:%M:%SZ); \
-	$(MAKE) publish VERSION=$(VERSION) MIN_CLOUD_VERSION=$(MIN_CLOUD_VERSION) && \
+	"$(MAKE)" publish VERSION=$(VERSION) MIN_CLOUD_VERSION=$(MIN_CLOUD_VERSION) && \
 	node hosted/scripts/wait-for-publish-workflow.js --repo $(REPO) --version $(VERSION) --since $$started

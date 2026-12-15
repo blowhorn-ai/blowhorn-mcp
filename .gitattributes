@@ -1,0 +1,4 @@
+# The checks compare generated files as bytes and match doc markers and
+# frontmatter by "\n", so every text file is checked out with LF line endings
+# whatever core.autocrlf says.
+* text=auto eol=lf

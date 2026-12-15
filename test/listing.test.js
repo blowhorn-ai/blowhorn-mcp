@@ -213,7 +213,8 @@ test("generate.js refuses a listing whose registry description is over 100 chara
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "blowhorn-listing-root-"));
   for (const dir of ["scripts", "schemas", "listing"]) fs.cpSync(path.join(ROOT, dir), path.join(root, dir), { recursive: true });
   fs.copyFileSync(path.join(ROOT, "package.json"), path.join(root, "package.json"));
-  fs.symlinkSync(path.join(ROOT, "tools"), path.join(root, "tools"));
+  // A junction on Windows needs no symlink privilege; other systems ignore the type.
+  fs.symlinkSync(path.join(ROOT, "tools"), path.join(root, "tools"), "junction");
   const broken = { ...LISTING, registryDescription: "x".repeat(101) };
   fs.writeFileSync(path.join(root, "listing", "listing.json"), JSON.stringify(broken));
   const out = fs.mkdtempSync(path.join(os.tmpdir(), "blowhorn-listing-"));
