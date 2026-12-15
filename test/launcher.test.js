@@ -343,7 +343,8 @@ process.exit(6);`
 ${body}
 }
 `);
-  return `--require ${stub.split(path.sep).join("/")}`;
+  // Node splits NODE_OPTIONS on spaces outside double quotes, and the temp folder sits under a user folder that may hold a space.
+  return `--require "${stub.split(path.sep).join("/")}"`;
 }
 
 /** A Windows user: LOCALAPPDATA with a Blowhorn install dir inside it. */
