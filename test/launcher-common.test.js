@@ -95,9 +95,9 @@ test("findInstalledProgram never answers the calling launcher or a node script",
 test("installDirs: ~/.local/bin on macOS, the per-user install's engine folder on Windows", () => {
   assert.deepStrictEqual(L.installDirs({}, "/Users/jo", "darwin"), ["/Users/jo/.local/bin"]);
   assert.deepStrictEqual(L.installDirs({ LOCALAPPDATA: "C:\\Users\\Jo Doe\\AppData\\Local" }, "C:\\Users\\Jo Doe", "win32"), [
-    "C:\\Users\\Jo Doe\\AppData\\Local\\Programs\\Blowhorn\\resources\\engine\\bin",
+    "C:\\Users\\Jo Doe\\AppData\\Local\\Programs\\blowhorn-desktop\\resources\\engine\\bin",
   ]);
-  assert.deepStrictEqual(L.installDirs({}, "C:\\Users\\jo", "win32"), ["C:\\Users\\jo\\AppData\\Local\\Programs\\Blowhorn\\resources\\engine\\bin"]);
+  assert.deepStrictEqual(L.installDirs({}, "C:\\Users\\jo", "win32"), ["C:\\Users\\jo\\AppData\\Local\\Programs\\blowhorn-desktop\\resources\\engine\\bin"]);
 });
 
 test("launcherLoop is set only by a launcher's own child", () => {
