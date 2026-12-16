@@ -305,7 +305,7 @@ macTest("runs from the published tarball's layout: launcher/ beside lib/launcher
 
 /*
  * Windows. The app's per-user install keeps blowhorn.exe and blowhorn-mcp.exe in
- * %LOCALAPPDATA%\Programs\Blowhorn\resources\engine\bin. A real program is needed
+ * %LOCALAPPDATA%\Programs\blowhorn-desktop\resources\engine\bin. A real program is needed
  * there (a shell script cannot run on Windows), so each stand-in is a link to
  * node's own executable, and a NODE_OPTIONS --require file plays the front door's
  * part before node looks for a script. The lookup joins
@@ -350,7 +350,7 @@ ${body}
 /** A Windows user: LOCALAPPDATA with a Blowhorn install dir inside it. */
 function winInstall() {
   const local = scratch();
-  const bin = path.join(local, "Programs", "Blowhorn", "resources", "engine", "bin");
+  const bin = path.join(local, "Programs", "blowhorn-desktop", "resources", "engine", "bin");
   return { local, bin, env: { LOCALAPPDATA: local } };
 }
 const winResolve = (argv, env, extra = {}) => L.resolveServer(argv, { env, home: scratch(), platform: "win32", ...extra });

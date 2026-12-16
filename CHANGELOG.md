@@ -5,6 +5,11 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Launcher core on Windows: `installDirs` names the folder Blowhorn's
+  Windows installer really uses,
+  `%LOCALAPPDATA%\Programs\blowhorn-desktop\resources\engine\bin`. It named
+  `Programs\Blowhorn`, which the installer never creates, so a launcher found
+  the installed app only when its folder was already on PATH.
 - Claude plugin directory: the Claude plugin moves to its own minimal folder,
   `plugins/claude/` (the path to enter in the submission form), because the
   directory validator rejected the repo root. `scripts/generate.js` writes its
