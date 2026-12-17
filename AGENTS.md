@@ -111,7 +111,8 @@ Notes for coding agents working in this repo.
   tool identity as author or committer. Commits are signed off (DCO) by the
   human author. This is enforced for Claude Code sessions, local and cloud,
   by `.claude/hooks/no-ai-attribution.sh` and the `attribution` keys in
-  `.claude/settings.json`.
+  `.claude/settings.json`. The hook checks only that text: files may
+  mention or link to any vendor.
 - **Tests** run behavior (execute scripts and the launcher, parse output);
   never grep source code.
 - **Project MCP server**: Claude Code in this repo offers a project
