@@ -5,14 +5,12 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { EventEmitter } = require("node:events");
 const L = require("../lib/launcher-common.js");
+const { scratchFolders } = require("./support/scratch.js");
 
-function scratch() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "launcher-common-"));
-}
+const scratch = scratchFolders("launcher-common-");
 
 function write(file, text, mode = 0o644) {
   fs.mkdirSync(path.dirname(file), { recursive: true });

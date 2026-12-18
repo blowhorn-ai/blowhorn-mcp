@@ -3,12 +3,13 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
+const { scratchFolders } = require("./support/scratch.js");
 
 const HOOK = path.join(__dirname, "..", ".claude", "hooks", "no-ai-attribution.sh");
 const hasJq = spawnSync("jq", ["--version"], { encoding: "utf8" }).status === 0;
+const scratch = scratchFolders("attribution-hook-");
 
 // The hook guards git and GitHub text only: file contents and plain vendor
 // links are allowed, attribution in a commit, pull request, issue or comment
@@ -60,16 +61,12 @@ test("attribution hook allows file contents and plain vendor links", (t) => {
 
 test("attribution hook reads message and body files the command references", (t) => {
   if (!hasJq) return t.skip("jq is not installed; the hook itself refuses to run without it");
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "attribution-hook-"));
-  try {
-    fs.writeFileSync(path.join(dir, "footer.md"), FOOTER);
-    fs.writeFileSync(path.join(dir, "link.md"), "plain https://claude.ai/docs link");
-    assert.strictEqual(decision("Bash", { command: "gh pr create --body-file footer.md" }, dir), "deny");
-    assert.strictEqual(decision("Bash", { command: "git commit -F footer.md" }, dir), "deny");
-    assert.strictEqual(decision("Bash", { command: "gh api repos/o/r/pulls --input footer.md" }, dir), "deny");
-    assert.strictEqual(decision("Bash", { command: "gh api repos/o/r/issues/1/comments -F body=@footer.md" }, dir), "deny");
-    assert.strictEqual(decision("Bash", { command: "gh pr create --body-file link.md" }, dir), "allow");
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+  const dir = scratch();
+  fs.writeFileSync(path.join(dir, "footer.md"), FOOTER);
+  fs.writeFileSync(path.join(dir, "link.md"), "plain https://claude.ai/docs link");
+  assert.strictEqual(decision("Bash", { command: "gh pr create --body-file footer.md" }, dir), "deny");
+  assert.strictEqual(decision("Bash", { command: "git commit -F footer.md" }, dir), "deny");
+  assert.strictEqual(decision("Bash", { command: "gh api repos/o/r/pulls --input footer.md" }, dir), "deny");
+  assert.strictEqual(decision("Bash", { command: "gh api repos/o/r/issues/1/comments -F body=@footer.md" }, dir), "deny");
+  assert.strictEqual(decision("Bash", { command: "gh pr create --body-file link.md" }, dir), "allow");
 });

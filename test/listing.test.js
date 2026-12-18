@@ -3,24 +3,28 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { validateDoc } = require("../scripts/validate.js");
+const { scratchFolders } = require("./support/scratch.js");
 
 const ROOT = path.join(__dirname, "..");
 const PKG = require("../package.json");
 const LISTING = require("../listing/listing.json");
+const scratch = scratchFolders("blowhorn-listing-");
 
 /** Run scripts/generate.js into a fresh temp dir and return that dir. */
 function generated() {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), "blowhorn-listing-"));
+  const out = scratch();
   const r = spawnSync(process.execPath, [path.join(ROOT, "scripts", "generate.js"), "--out", out], { encoding: "utf8" });
   assert.strictEqual(r.status, 0, r.stderr);
   return out;
 }
 
-const OUT = generated();
+let OUT;
+test.before(() => {
+  OUT = generated();
+});
 const read = (file) => JSON.parse(fs.readFileSync(path.join(OUT, file), "utf8"));
 const CLAUDE_PLUGIN = "plugins/claude/.claude-plugin/plugin.json";
 const MANIFESTS = ["server.json", CLAUDE_PLUGIN, ".claude-plugin/marketplace.json", ".cursor-plugin/plugin.json", "plugin.json", ".github/plugin/marketplace.json", "gemini-extension.json"];
@@ -210,14 +214,14 @@ test("validation rejects a broken manifest", () => {
 });
 
 test("generate.js refuses a listing whose registry description is over 100 characters", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "blowhorn-listing-root-"));
+  const root = scratch();
   for (const dir of ["scripts", "schemas", "listing"]) fs.cpSync(path.join(ROOT, dir), path.join(root, dir), { recursive: true });
   fs.copyFileSync(path.join(ROOT, "package.json"), path.join(root, "package.json"));
   // A junction on Windows needs no symlink privilege; other systems ignore the type.
   fs.symlinkSync(path.join(ROOT, "tools"), path.join(root, "tools"), "junction");
   const broken = { ...LISTING, registryDescription: "x".repeat(101) };
   fs.writeFileSync(path.join(root, "listing", "listing.json"), JSON.stringify(broken));
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), "blowhorn-listing-"));
+  const out = scratch();
   const r = spawnSync(process.execPath, [path.join(root, "scripts", "generate.js"), "--out", out], { encoding: "utf8" });
   assert.strictEqual(r.status, 1);
   assert.match(r.stderr, /listing\/listing\.json is invalid:\n.*registryDescription/);
