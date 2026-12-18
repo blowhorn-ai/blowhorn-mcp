@@ -438,7 +438,7 @@ make check     # what CI runs: drift, schemas, copy rules, skill, docs facts, lo
 
 `npm test` runs the same tests as `make test`; `npm run check` runs
 `make check`. The dev tooling lives in `tools/` because the root package's
-`"os": ["darwin"]` makes npm refuse to install anything at the root on any
+`"os": ["darwin", "win32"]` makes npm refuse to install anything at the root on any
 other platform, and CI runs there too.
 
 ## Maintainers

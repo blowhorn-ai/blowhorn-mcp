@@ -5,6 +5,11 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- npm launcher: `package.json` `os` is now `["darwin", "win32"]`, so
+  `npm install -g blowhorn-mcp` no longer stops with `EBADPLATFORM` on a
+  win32 machine. The launcher already looks for the engine in the app's
+  install folder there. macOS behaves as before; other platforms and win32
+  on Arm stay unsupported.
 - Claude plugin directory: the Claude plugin moves to its own minimal folder,
   `plugins/claude/` (the path to enter in the submission form), because the
   directory validator rejected the repo root. `scripts/generate.js` writes its
