@@ -34,7 +34,7 @@ jobs:
           cache-dependency-path: |
             tools/package-lock.json
             hosted/package-lock.json
-      # The root package says "os": ["darwin"], so npm refuses `npm ci` at the
+      # The root package says "os": ["darwin", "win32"], so npm refuses `npm ci` at the
       # root on ubuntu. The dev tooling is its own package in tools/, which
       # installs anywhere without --force.
       - run: make install
