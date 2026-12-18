@@ -9,8 +9,6 @@ const { scratchFolders } = require("./support/scratch.js");
 
 const scratch = scratchFolders("mcp-scratch-");
 
-// Intent: a run of these tests leaves nothing in the temp folder. Runs once left dozens of folders
-// each, some holding a copy of node.exe, until they filled the disks of the computers running them.
 test("the other test files leave nothing in the temp folder", () => {
   const temp = scratch();
   const files = fs.readdirSync(__dirname).filter((f) => f.endsWith(".test.js") && f !== path.basename(__filename));

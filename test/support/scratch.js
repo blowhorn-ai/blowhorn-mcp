@@ -14,7 +14,9 @@ const path = require("node:path");
  */
 function scratchFolders(prefix) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-  test.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  // win32 can hold a program file for a moment after it exits (a virus scan, a late handle
+  // release), and rmSync then throws EBUSY or EPERM unless it may retry.
+  test.after(() => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10 }));
   return () => fs.mkdtempSync(path.join(root, "dir-"));
 }
 
