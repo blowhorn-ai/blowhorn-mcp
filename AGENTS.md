@@ -114,7 +114,9 @@ Notes for coding agents working in this repo.
   `.claude/settings.json`. The hook checks only that text: files may
   mention or link to any vendor.
 - **Tests** run behavior (execute scripts and the launcher, parse output);
-  never grep source code.
+  never grep source code. Scratch folders in `test/` come from
+  `test/support/scratch.js`, which removes them; `test/scratch.test.js` fails
+  when a run leaves anything in the temp folder.
 - **Project MCP server**: Claude Code in this repo offers a project
   `blowhorn` MCP server from the root `.mcp.json`. It is the hosted server at `https://mcp.blowhorn.ai`.
   Sign in with OAuth when the client asks.

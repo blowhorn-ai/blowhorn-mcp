@@ -3,10 +3,10 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const L = require("../launcher/blowhorn-mcp.js");
+const { scratchFolders } = require("./support/scratch.js");
 
 /** The macOS-route tests use shell-script stubs, symlinks and POSIX modes; Windows runs its own tests at the end. */
 const ON_WINDOWS = process.platform === "win32";
@@ -18,9 +18,7 @@ function macTest(name, opts, fn) {
 
 const BIN = path.join(__dirname, "..", "launcher", "blowhorn-mcp.js");
 
-function scratch() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "mcp-npm-"));
-}
+const scratch = scratchFolders("mcp-npm-");
 
 function write(file, text, mode = 0o644) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
