@@ -39,7 +39,7 @@ Notes for coding agents working in this repo.
 - **Copy rules** (all text files except `LICENSE`, `schemas/vendor/` and
   lock files): hyphens, never em or en dashes; say "Blowhorn"; no persona
   names. Clients connect to the hosted server at mcp.blowhorn.ai and may
-  sign in with OAuth. The npm launcher runs on macOS only. Never name Cloud's
+  sign in with OAuth. The npm launcher installs on macOS and win32 (`os` in `package.json`). Never name Cloud's
   origin hostname outside `hosted/`. The npm package
   and the official MCP Registry entry are published; other marketplace
   listings are future tense until they exist. A self-hosted repo marketplace

@@ -15,7 +15,7 @@ REQUIRE_PLAIN_VERSION = @printf '%s' "$(VERSION)" | grep -Eq '^[0-9]+\.[0-9]+\.[
 	cut-release check-cloud-version hosted-install hosted-check hosted-smoke hosted-smoke-login hosted-schemas-refresh hosted-require-node hosted-deploy hosted-deploy-staging
 
 ## install: dev tooling (Ajv) into tools/node_modules. The root package has
-## "os": ["darwin"], which makes npm refuse any install at the root on other
+## "os": ["darwin", "win32"], which makes npm refuse any install at the root on other
 ## platforms, so the tooling lives in its own private package in tools/.
 ## Ajv and ajv-formats need no lifecycle scripts, so none run.
 ## hosted/ is its own package too (the transport proxy), so install covers it.
