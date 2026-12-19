@@ -967,7 +967,6 @@ test("test account against Cloud's consent-request API: the widget page is accep
   for (const secret of [PASSWORD, CSRF, CSRF_COOKIE, SESSION, CONSENT_BINDING, CODE, USER, REFRESH, WRONG]) assert.ok(!out.includes(secret), "no secret in the output");
 });
 
-// A bug found in review: the accept's redirectTo may lead straight to the run's loopback redirect, and one off the issuer is never followed.
 test("test account against Cloud's consent-request API: a redirectTo straight to the loopback redirect signs in, one off the issuer is a named skip", async (t) => {
   const direct = await production(t, { consent: "api", acceptRedirectTo: "loopback" });
   const signed = await smoke(direct, ACCOUNT);
