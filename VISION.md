@@ -12,6 +12,9 @@ It may compose several account calls into one task-shaped tool and cache answers
 Tenancy, authorization and approval policy are decided by the account; the edge never filters out, alters or invents a row.
 The edge is permanent and its address is stable: an address once published keeps working.
 It owns only what an edge must: OAuth discovery, rate limits per caller and per address, body and time bounds, origin policy, and error codes in its own range.
+Its upstream is one fixed path on the account's host: only allow-listed headers cross it, a redirect is never followed, and the public origin comes from a known deployment, never from the inbound Host.
+A call over a rate limit gets 429 with `Retry-After`, never reaches the account and records no activity event, and a resource read spends the same budget as a tool call.
+A wrong answer from the account is fixed in the account, and the edge pins the contract in its smoke instead of patching the answer.
 
 ## Safe by construction
 
@@ -19,6 +22,7 @@ A person signs in with their own Blowhorn account through OAuth, and the client 
 A headless agent that cannot finish a browser sign-in may use a long-lived, scoped API key the person issued and can revoke.
 A clearly labelled demo set of read-only tools answers over seeded demo data without sign-in, so evaluators and directory reviewers can try Blowhorn; it never reaches a real account.
 Every tool names the scope it needs, and a client gets only the scopes the person granted.
+A 401 or a 403 `insufficient_scope` challenge from the account gets its `resource_metadata` rewritten to this origin, so a client that signs in again never targets the account's host.
 A tool may approve or deny a held post where the organization's written policy allows an agent to, and may ask the person's computer to run an approved item now instead of at its slot.
 Either way the public action still runs through the engine, in the person's own Chrome or through the account's official API, never from the edge.
 Tool results never carry passwords or sign-in tokens, and no token is ever logged.
@@ -35,7 +39,8 @@ Each listing is generated from one listing source and says only what is true tod
 The hosted tool list and each tool's scope live in one contract file, and every tool table, count, skill and listing is generated from it.
 Shared shapes are vendored byte for byte from meshery/schemas and refreshed only by tool.
 Copy says only what is true today: a published listing is present tense, everything else future tense, and hand-written copy names no tool count.
-A daily public smoke against the live edge is the conformance check.
+A daily public smoke against the live edge is the conformance check, and its tool list check is exact, never loosened to "at least".
+An error code is never reused: a retired one stays as a tombstone.
 
 ## One hosted door
 
