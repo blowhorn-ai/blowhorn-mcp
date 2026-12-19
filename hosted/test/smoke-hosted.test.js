@@ -21,7 +21,7 @@ import { LANDING_HEADERS, landingPage } from "../src/landing.js";
 import { AUTHORIZATION_SERVER, PRM_PATH, PRM_ROOT, PUBLIC_ORIGIN, protectedResourceMetadata } from "../src/metadata.js";
 import { SENSITIVE_TOOLS, TOOLS_CONTRACT, TOOL_SCOPES, WRITE_SCOPES, WRITE_TOOLS, describeWithoutScope, expectedToolsForCloudVersion, floorVersionRequiring, scopeOf } from "../scripts/hosted-tools.js";
 import { toolsContractProblems } from "../scripts/tools-contract.js";
-import { BASE_SCOPES, CLIENT_NAME_PREFIX, ENV_NAMES, EXPECTED_TOOLS, MAX_LIST_PAGES, LOOPBACK_HOST, OPTIONAL_TOOLS, READ_TOOLS_CALLED, REDIRECT_PATH, STAGING_ACCOUNT_UNPROVISIONED, SURFACE_CHANGE, USER_AGENT, WRONG_AUDIENCE_RESOURCE, judgeToolAnnotations, listAll, planGateSkip, run, scopePlan, toolErrorDetail } from "../scripts/smoke-hosted.js";
+import { BASE_SCOPES, CLIENT_NAME_PREFIX, ENV_NAMES, EXPECTED_TOOLS, MAX_LIST_PAGES, LOOPBACK_HOST, OPTIONAL_TOOLS, READ_TOOLS_CALLED, STAGING_ACCOUNT_UNPROVISIONED, SURFACE_CHANGE, USER_AGENT, WRONG_AUDIENCE_RESOURCE, judgeToolAnnotations, listAll, planGateSkip, run, scopePlan, toolErrorDetail } from "../scripts/smoke-hosted.js";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts", "smoke-hosted.js");
 const GOOD = "mcp-user-token-0123456789abcdef";

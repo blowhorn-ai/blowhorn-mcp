@@ -71,7 +71,7 @@ export const CLIENT_NAME_PREFIX = "blowhorn-mcp-hosted-smoke";
  * once, fail with EADDRINUSE.
  */
 export const LOOPBACK_HOST = "127.0.0.1";
-export const REDIRECT_PATH = "/oauth/callback";
+const REDIRECT_PATH = "/oauth/callback";
 export const EXPECTED_PROTOCOL_VERSION = "2025-11-25";
 /**
  * The tools Cloud's /mcp serves below the U6 floor (before the write tools): the six reads, with
