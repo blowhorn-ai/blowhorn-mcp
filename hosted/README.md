@@ -448,7 +448,7 @@ from the newest:
 | chrome-profile-mappings | 1.0.412 | 15 | `getChromeProfileMappings` |
 | schedule-controls | 1.0.415 | 23 | `updateContentItemFields`, `retractContentItem`, `createSchedule`, `updateSchedule`, `getOrgSchedulePause`, `getOrgScheduleStop`, `updateOrgSchedulePause` and `updateOrgScheduleStop` |
 | profiles-approvals | 1.0.416 | 37 | `getMentionAliases`, `listRequests`, `getRequest`, `getProfiles`, `getProfileById`, `getProfileConnections`, `getProfileConnectionMappings`, `getWorkspaces`, `getWorkspaceById`, `getProfilesOfWorkspace`, `getDesktopConnectionsOfOrganization`, `getUser`, `getOrgs` and `getFeaturesByOrganization` |
-| results | 1.0.418 (the next release; not live yet) | 45 | `getActivityResult`, `listActivityMetrics`, `listContentMetrics`, `listFollowerMetrics`, `listFollowerHistory`, `listFollowerDemographics`, `listRuns` and `getEntitlementSummary` |
+| results | 1.0.418 | 45 | `getActivityResult`, `listActivityMetrics`, `listContentMetrics`, `listFollowerMetrics`, `listFollowerHistory`, `listFollowerDemographics`, `listRuns` and `getEntitlementSummary` |
 <!-- END GENERATED hosted-tools:floors -->
 
 The smoke derives each write's scope from the contract, so a write tool with

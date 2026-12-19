@@ -5,6 +5,14 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Hosted tool contract: the `results` floor (1.0.418) is released. Production
+  Blowhorn Cloud serves its tools, so the floor drops `released: false` and
+  the generated docs list `getActivityResult`, `listActivityMetrics`,
+  `listContentMetrics`, `listFollowerMetrics`, `listFollowerHistory`,
+  `listFollowerDemographics`, `listRuns` and `getEntitlementSummary` as
+  available.
+  The production hosted smoke had failed `user-token-floor-released` on
+  every scheduled run since production reached that version.
 - Hosted smoke: the test account sign-in listens on a loopback port the OS
   picks for each run and registers that exact redirect, instead of the fixed
   `http://127.0.0.1:8976/oauth/callback`. Two `make check` runs at once on
