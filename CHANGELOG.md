@@ -5,6 +5,11 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Hosted smoke: the test account sign-in listens on a loopback port the OS
+  picks for each run and registers that exact redirect, instead of the fixed
+  `http://127.0.0.1:8976/oauth/callback`. Two `make check` runs at once on
+  one computer no longer fail the hosted smoke tests with `EADDRINUSE`.
+
 - npm launcher: `package.json` `os` is now `["darwin", "win32"]`, so
   `npm install -g blowhorn-mcp` no longer stops with `EBADPLATFORM` on a
   win32 machine. The launcher already looks for the engine in the app's
