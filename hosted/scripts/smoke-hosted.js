@@ -945,7 +945,7 @@ async function giveConsent(ctx, jar, flow, page) {
     return undefined;
   }
   const next = new URL(redirectTo, accept);
-  if (next.origin !== flow.origin && next.origin !== LOOPBACK.origin) {
+  if (next.origin !== flow.origin && next.origin !== flow.redirect.origin) {
     ctx.report.skip("user-consent", `${detail} redirectTo is at ${next.origin}, off ${flow.origin}, and is not followed; ${personStep(flow)}`);
     return undefined;
   }

@@ -365,6 +365,9 @@ async function mockOrigin(t, options = {}) {
         if (options.consent !== "api") return json(404, { error: "not found" });
         if (!cookie.includes(`oauth_consent_test=${CONSENT_BINDING}`)) return json(401, { error: "unauthenticated" });
         if (body.consentChallenge !== "consent-1") return json(400, { error: "bad challenge" });
+        // acceptRedirectTo: "loopback" answers the client's redirect with the code at once; "off" names a page off the issuer.
+        if (options.acceptRedirectTo === "loopback") return json(200, { redirectTo: `${state.authorize.get("redirect_uri")}?code=${CODE}&scope=openid+offline_access&state=${state.authorize.get("state")}` });
+        if (options.acceptRedirectTo === "off") return json(200, { redirectTo: "https://elsewhere.example/after-consent" });
         return json(200, { redirectTo: `${issuer}/oauth2/auth?consent_verifier=consent-verifier-1` });
       }
       case "POST /consent":
@@ -962,6 +965,22 @@ test("test account against Cloud's consent-request API: the widget page is accep
   assert.deepStrictEqual(mock.state.consentApi.body, { consentChallenge: "consent-1" });
   assert.ok(mock.state.consentApi.cookie.includes(`oauth_consent_test=${CONSENT_BINDING}`), "the /consent binding cookie is forwarded to the accept API");
   for (const secret of [PASSWORD, CSRF, CSRF_COOKIE, SESSION, CONSENT_BINDING, CODE, USER, REFRESH, WRONG]) assert.ok(!out.includes(secret), "no secret in the output");
+});
+
+// A bug found in review: the accept's redirectTo may lead straight to the run's loopback redirect, and one off the issuer is never followed.
+test("test account against Cloud's consent-request API: a redirectTo straight to the loopback redirect signs in, one off the issuer is a named skip", async (t) => {
+  const direct = await production(t, { consent: "api", acceptRedirectTo: "loopback" });
+  const signed = await smoke(direct, ACCOUNT);
+  assert.strictEqual(signed.code, 0, signed.out);
+  for (const name of ["user-consent", "user-authorize", "user-token"]) assert.strictEqual(signed.status[name], "pass", `${name}\n${signed.out}`);
+  assert.ok(direct.hosts.has(new URL(direct.state.registered.redirect_uris[0]).origin), "the code arrived on the loopback redirect");
+
+  const away = await production(t, { consent: "api", acceptRedirectTo: "off" });
+  const off = await smoke(away, ACCOUNT);
+  assert.strictEqual(off.code, 0, off.out);
+  assert.strictEqual(off.status["user-consent"], "skip", off.out);
+  assert.match(off.out, /SKIP user-consent: POST https:\/\/cloud\.blowhorn\.ai\/api\/identity\/oauth\/consent-requests\/accept 200 redirectTo is at https:\/\/elsewhere\.example, off https:\/\/cloud\.blowhorn\.ai, and is not followed/);
+  assert.ok(!away.hosts.has("https://elsewhere.example"), "the redirect off the issuer was not followed");
 });
 
 test("test account: a consent page that needs a browser, or a Cloudflare challenge, is a skip naming the URL and the step, never a pass", async (t) => {
