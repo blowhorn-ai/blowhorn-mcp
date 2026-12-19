@@ -13,7 +13,7 @@ key to copy and no server to start. Each tool's own description in
 together.
 
 <!-- BEGIN GENERATED hosted-tools:skill: scripts/generate.js writes this from hosted/schemas/hosted-mcp-tools.json; edit that file and run make generate -->
-The hosted server lists 37 tools: 27 read and ten write.
+The hosted server lists 45 tools: 35 read and ten write.
 
 | Tool | Access | Scope | Plan-gated | What it does |
 |------|--------|-------|------------|--------------|
@@ -39,6 +39,13 @@ The hosted server lists 37 tools: 27 read and ten write.
 | `getOrgScheduleStop` | Read | `schedule:read` | No | Shows whether all of the organization's scheduled work is stopped, and why. |
 | `updateOrgSchedulePause` | Write | `controls:write` | No | Pauses or resumes all of the organization's scheduled work; a run in progress finishes. |
 | `updateOrgScheduleStop` | Sensitive write | `controls:write` | No | Stops, or releases the stop on, all of the organization's scheduled work; running work ends at its next safe point and is not finished later. |
+| `getActivityResult` | Read | `analytics:read` | Yes | Shows what happened to one content item: whether it went out, its link, and its reception and follower change where measured. |
+| `listActivityMetrics` | Read | `analytics:read` | Yes | Lists how each post was received (impressions, clicks, reactions and more), one reading per export day. |
+| `listContentMetrics` | Read | `analytics:read` | Yes | Lists daily content figures of the organization's pages. |
+| `listFollowerMetrics` | Read | `analytics:read` | Yes | Lists daily new-follower figures of the organization's pages. |
+| `listFollowerHistory` | Read | `analytics:read` | Yes | Lists follower totals over time for the organization's profiles and pages. |
+| `listFollowerDemographics` | Read | `analytics:read` | Yes | Lists who follows the organization's pages, by location, job function, seniority, industry or company size. |
+| `listRuns` | Read | `events:read` | Yes | Lists the posting client's run records: each action run or scheduler tick, with its status, counts and error. |
 | `getEvents` | Read | `events:read` | No | Lists activity events. |
 | `getProfiles` | Read | `profiles:read` | No | Lists the publishing profiles the caller can see; resolve a profile a person names to its `id` here. |
 | `getProfileById` | Read | `profiles:read` | No | Reads one publishing profile. |
@@ -54,18 +61,6 @@ The hosted server lists 37 tools: 27 read and ten write.
 | `getUser` | Read | `account:read` | No | Reads the signed-in person and the organizations and roles they have. |
 | `getOrgs` | Read | `account:read` | No | Lists the organizations the caller belongs to; pass one `id` as `organizationId`. |
 | `getFeaturesByOrganization` | Read | `account:read` | No | Lists the features the organization's plan includes. |
-
-Arriving with the next Blowhorn Cloud release (1.0.418), not available before it:
-
-| Tool | Access | Scope | Plan-gated | What it does |
-|------|--------|-------|------------|--------------|
-| `getActivityResult` | Read | `analytics:read` | Yes | Shows what happened to one content item: whether it went out, its link, and its reception and follower change where measured. |
-| `listActivityMetrics` | Read | `analytics:read` | Yes | Lists how each post was received (impressions, clicks, reactions and more), one reading per export day. |
-| `listContentMetrics` | Read | `analytics:read` | Yes | Lists daily content figures of the organization's pages. |
-| `listFollowerMetrics` | Read | `analytics:read` | Yes | Lists daily new-follower figures of the organization's pages. |
-| `listFollowerHistory` | Read | `analytics:read` | Yes | Lists follower totals over time for the organization's profiles and pages. |
-| `listFollowerDemographics` | Read | `analytics:read` | Yes | Lists who follows the organization's pages, by location, job function, seniority, industry or company size. |
-| `listRuns` | Read | `events:read` | Yes | Lists the posting client's run records: each action run or scheduler tick, with its status, counts and error. |
 | `getEntitlementSummary` | Read | `account:read` | No | Shows what the organization's plan allows and how much is in use, including whether AI app writes wait for approval and the daily cap on them. |
 <!-- END GENERATED hosted-tools:skill -->
 
@@ -189,7 +184,7 @@ followers, `listFollowerDemographics` who follows, and
 ran and why a run failed. Page with `nextCursor` until it is null, read
 `latestReadingAt` before calling data current, and state a follower change
 as correlation, not cause. A read the client does not list yet arrives
-with the Blowhorn Cloud release the tables above name.
+with a later Blowhorn Cloud release.
 
 **Upload images and video.** `getMediaAssetQuota` first: if
 `driveConnections` is empty, tell the person to connect Google Drive in the

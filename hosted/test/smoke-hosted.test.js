@@ -1082,7 +1082,7 @@ test("production Cloud does not use the staging password when the production pas
 
 const SIGNED_IN = { BLOWHORN_MCP_TOKEN: GOOD };
 
-test("the contract file: six floors above the pre-U6 set, the highest unreleased, and every operation served with its own scope", () => {
+test("the contract file: six floors above the pre-U6 set, all released, and every operation served with its own scope", () => {
   const u6 = expectedToolsForCloudVersion("production", U6.production);
   assert.deepStrictEqual([...u6.required].sort(), [...U6_TOOLS].sort());
   assert.deepStrictEqual(u6.optional, []);
@@ -1110,9 +1110,9 @@ test("the contract file: six floors above the pre-U6 set, the highest unreleased
   assert.deepStrictEqual([...results.required].sort(), [...RESULTS_TOOLS].sort());
   assert.strictEqual(results.required.length, 45);
   assert.strictEqual(results.floor, "results");
-  // The next release carries the results floor: production has not reached it, so it is unreleased, and the only such floor.
-  assert.strictEqual(results.released, false);
-  assert.deepStrictEqual(TOOLS_CONTRACT.floors.filter((f) => f.released === false).map((f) => f.name), ["results"]);
+  // Production v1.0.424 serves the results floor (the scheduled smoke of 2026-12-18), so no floor waits on a release.
+  assert.strictEqual(results.released, true);
+  assert.deepStrictEqual(TOOLS_CONTRACT.floors.filter((f) => f.released === false).map((f) => f.name), []);
   // Production orders its builds: 1.0.397 to 1.0.404 are the nine, 1.0.405 to 1.0.411 the fourteen, 1.0.412 to 1.0.414 the fifteen,
   // 1.0.415 the 23, 1.0.416 and 1.0.417 (production on 2026-12-08) the 37, and 1.0.418 on the 45.
   for (const v of ["1.0.397", "production-v1.0.400", PRE_MEDIA.production]) assert.deepStrictEqual(expectedToolsForCloudVersion("production", v).required, u6.required, v);
@@ -1380,17 +1380,18 @@ test("schedule-controls and profiles-approvals production Cloud: exactly the 23 
   assert.match(early.out, new RegExp(`FAIL mcp-token-tools-list: .*\\(extra ${RESULTS_ADDED.join(",")}; Cloud production production-v1\\.0\\.417\\)`));
 });
 
-test("the unreleased results floor: staging that serves the 45 passes, and production that reaches 1.0.418 passes the list but fails floor-released until the contract drops released", async (t) => {
+test("the released results floor: staging that serves the 45 passes, and production at 1.0.418 and later that serves the 45 passes with no floor-released check", async (t) => {
   const staging = await smoke(await stagingCloud(t, { version: RESULTS.staging, tools: RESULTS_TOOLS }), { ...STAGING_ACCOUNT, BLOWHORN_MCP_TOKEN: GOOD, SMOKE_HOSTED_BASE: STAGING_ORIGIN });
   assert.strictEqual(staging.code, 0, staging.out);
   assert.match(staging.out, /PASS mcp-token-tools-list: [^\n]*\(Cloud staging staging-6621: the list is the results set; a staging version orders no builds, so the list picks the set\)/);
   assert.ok(!("mcp-token-floor-released" in staging.status), "staging orders no builds, so it never says production reached a floor");
-  const prod = await smoke(await production(t, { version: RESULTS.production, tools: RESULTS_TOOLS }), SIGNED_IN);
-  assert.strictEqual(prod.status["mcp-token-tools-list"], "pass", prod.out);
-  assert.strictEqual(prod.code, 1, prod.out);
-  assert.match(prod.out, /FAIL mcp-token-floor-released: Cloud production production-v1\.0\.418 has reached the results floor, which hosted\/schemas\/hosted-mcp-tools\.json still marks released: false, so the docs call its tools arriving with the next release: drop "released" from that floor, run make generate and commit/);
-  // On the root path only the catalog is checked, so the floor is reported once per token.
-  assert.ok(!("mcp-token-root-floor-released" in prod.status));
+  // The live case of 2026-12-18: production-v1.0.424 served the 45, and the scheduled smoke failed user-token-floor-released only because the contract still marked results unreleased.
+  for (const version of [RESULTS.production, "production-v1.0.424"]) {
+    const prod = await smoke(await production(t, { version, tools: RESULTS_TOOLS }), SIGNED_IN);
+    assert.strictEqual(prod.code, 0, `${version}\n${prod.out}`);
+    assert.ok(prod.out.includes(`PASS mcp-token-tools-list: tools/list 200 tools=${RESULTS_TOOLS.join(",")} (Cloud production ${version})\n`), prod.out);
+    assert.ok(!("mcp-token-floor-released" in prod.status), "a released floor has nothing to report");
+  }
 });
 
 test("the test account at the media floor: every write tool is refused with 403, the quota shows no Drive, and the upload is a named skip", async (t) => {
