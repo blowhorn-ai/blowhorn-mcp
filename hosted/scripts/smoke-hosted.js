@@ -64,7 +64,14 @@ const PRM_SCHEMA = JSON.parse(readFileSync(path.join(HOSTED, "schemas", "protect
 
 export const USER_AGENT = "blowhorn-verify/1.0";
 export const CLIENT_NAME_PREFIX = "blowhorn-mcp-hosted-smoke";
-export const REDIRECT_URI = "http://127.0.0.1:8976/oauth/callback";
+/**
+ * The sign-in redirect is http://127.0.0.1:<port>/oauth/callback on a port
+ * the OS picks for each run (RFC 8252 section 7.3), as native MCP clients do.
+ * A fixed port made two runs on one computer, such as two make check runs at
+ * once, fail with EADDRINUSE.
+ */
+export const LOOPBACK_HOST = "127.0.0.1";
+export const REDIRECT_PATH = "/oauth/callback";
 export const EXPECTED_PROTOCOL_VERSION = "2025-11-25";
 /**
  * The tools Cloud's /mcp serves below the U6 floor (before the write tools): the six reads, with
@@ -526,6 +533,10 @@ export async function checkRegistration(ctx, endpoint) {
     report.skip("dcr", "no registration_endpoint: the authorization server metadata check failed");
     return;
   }
+  if (!ctx.loopback) {
+    report.skip("dcr", "no redirect to register: the loopback check failed");
+    return;
+  }
   const clientName = `${CLIENT_NAME_PREFIX} ${now().toISOString()}`;
   // The client holds exactly what the test account will ask for: an authorize for a scope the client was not registered with is invalid_scope.
   const scope = planOf(ctx).requested;
@@ -534,7 +545,7 @@ export async function checkRegistration(ctx, endpoint) {
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({
       client_name: clientName,
-      redirect_uris: [REDIRECT_URI],
+      redirect_uris: [ctx.loopback.uri],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
       token_endpoint_auth_method: "none",
@@ -590,7 +601,6 @@ export async function checkRegistration(ctx, endpoint) {
  * never a pass.
  */
 const MAX_HOPS = 20;
-const LOOPBACK = new URL(REDIRECT_URI);
 
 const base64url = (buf) => Buffer.from(buf).toString("base64url");
 
@@ -659,7 +669,7 @@ function cloudflareChallenge(res, body) {
 async function browse(ctx, jar, flow, start) {
   let url = new URL(start);
   for (let hop = 0; hop < MAX_HOPS; hop++) {
-    if (url.origin === LOOPBACK.origin && url.pathname === LOOPBACK.pathname) {
+    if (url.origin === flow.redirect.origin && url.pathname === flow.redirect.pathname) {
       const res = await ctx.fetch(url.href);
       await res.body?.cancel();
       return { kind: "callback", url };
@@ -967,25 +977,32 @@ function stopped(ctx, flow, hop, stage) {
   }
 }
 
-/** Listens on the registered loopback redirect and resolves with the callback's query. */
-async function listenLoopback() {
-  let resolve;
-  const callback = new Promise((r) => (resolve = r));
-  const server = http.createServer((req, res) => {
-    const url = new URL(req.url, LOOPBACK.origin);
-    if (url.pathname !== LOOPBACK.pathname) {
+/**
+ * Listens on a port the OS picks for the sign-in redirect, for the whole run:
+ * dcr registers this exact URI before any sign-in, and each sign-in awaits
+ * next() for its callback.
+ */
+async function openLoopback() {
+  const server = http.createServer();
+  await new Promise((ok, fail) => {
+    server.once("error", fail);
+    server.listen(0, LOOPBACK_HOST, ok);
+  });
+  const uri = `http://${LOOPBACK_HOST}:${server.address().port}${REDIRECT_PATH}`;
+  let deliver;
+  server.on("request", (req, res) => {
+    const url = new URL(req.url, uri);
+    if (url.pathname !== REDIRECT_PATH) {
       res.writeHead(404).end();
       return;
     }
     res.writeHead(200, { "Content-Type": "text/plain" }).end("blowhorn-mcp-hosted smoke: signed in; this window can be closed.\n");
-    resolve(url.searchParams);
-  });
-  await new Promise((ok, fail) => {
-    server.once("error", fail);
-    server.listen(Number(LOOPBACK.port), LOOPBACK.hostname, ok);
+    deliver?.(url.searchParams);
+    deliver = undefined;
   });
   return {
-    callback,
+    uri,
+    next: () => new Promise((resolve) => (deliver = resolve)),
     close: () => {
       server.closeAllConnections();
       return new Promise((r) => server.close(() => r()));
@@ -1026,11 +1043,12 @@ export async function obtainUserToken(ctx, as, clientId, email, password, { reso
   secrets.add(verifier);
   // The scopes the client was registered with (checkRegistration): the read scopes the checks need, as advertised.
   const scopes = [...planOf(ctx).requested];
+  const redirect = new URL(ctx.loopback.uri);
   const authorize = new URL(as.authorization_endpoint);
   for (const [k, v] of Object.entries({
     response_type: "code",
     client_id: clientId,
-    redirect_uri: REDIRECT_URI,
+    redirect_uri: redirect.href,
     scope: scopes.join(" "),
     resource,
     state,
@@ -1038,83 +1056,74 @@ export async function obtainUserToken(ctx, as, clientId, email, password, { reso
     code_challenge_method: "S256",
   }))
     authorize.searchParams.set(k, v);
-  const flow = { authorize, origin, email, password, scopes };
+  const flow = { authorize, origin, email, password, scopes, redirect };
 
-  let loopback;
-  try {
-    loopback = await listenLoopback();
-  } catch (err) {
-    report.fail("user-token", `cannot listen on ${REDIRECT_URI}: ${err?.message ?? err}`);
+  // Asked for before the authorize, so a callback that arrives during browse() is caught.
+  const callback = ctx.loopback.next();
+  report.note(`test account sign-in for ${email.value} (${email.name}): authorization code + PKCE S256, resource ${resource}, scope "${scopes.join(" ")}", client_id ${clientId}`);
+  const jar = new CookieJar(ctx);
+  let hop = await browse(ctx, jar, flow, authorize);
+  let signedIn = false;
+  let consented = false;
+  while (hop.kind === "login" || hop.kind === "consent") {
+    let next;
+    if (hop.kind === "login" && !signedIn) {
+      signedIn = true;
+      next = await signIn(ctx, jar, flow, hop.url);
+    } else if (hop.kind === "consent" && !consented) {
+      consented = true;
+      next = await giveConsent(ctx, jar, flow, hop);
+    } else break;
+    if (!next) return undefined;
+    hop = await browse(ctx, jar, flow, next);
+  }
+  if (hop.kind !== "callback") {
+    stopped(ctx, flow, hop, hop.kind === "verification" ? "user-login" : "user-authorize");
     return undefined;
   }
-  try {
-    report.note(`test account sign-in for ${email.value} (${email.name}): authorization code + PKCE S256, resource ${resource}, scope "${scopes.join(" ")}", client_id ${clientId}`);
-    const jar = new CookieJar(ctx);
-    let hop = await browse(ctx, jar, flow, authorize);
-    let signedIn = false;
-    let consented = false;
-    while (hop.kind === "login" || hop.kind === "consent") {
-      let next;
-      if (hop.kind === "login" && !signedIn) {
-        signedIn = true;
-        next = await signIn(ctx, jar, flow, hop.url);
-      } else if (hop.kind === "consent" && !consented) {
-        consented = true;
-        next = await giveConsent(ctx, jar, flow, hop);
-      } else break;
-      if (!next) return undefined;
-      hop = await browse(ctx, jar, flow, next);
-    }
-    if (hop.kind !== "callback") {
-      stopped(ctx, flow, hop, hop.kind === "verification" ? "user-login" : "user-authorize");
-      return undefined;
-    }
 
-    const query = await Promise.race([loopback.callback, new Promise((r) => setTimeout(() => r(undefined), 5000).unref())]);
-    if (!query) {
-      report.fail("user-authorize", `the redirect to ${REDIRECT_URI} did not reach the loopback listener`);
-      return undefined;
-    }
-    const code = query.get("code");
-    if (code) secrets.add(code);
-    if (query.get("error")) {
-      report.fail("user-authorize", `${REDIRECT_URI} error=${query.get("error")}${query.get("error_description") ? ` error_description=${query.get("error_description")}` : ""}`);
-      return undefined;
-    }
-    if (query.get("state") !== state) {
-      report.fail("user-authorize", `${REDIRECT_URI} state does not match the one sent`);
-      return undefined;
-    }
-    if (!code) {
-      report.fail("user-authorize", `${REDIRECT_URI} has no code`);
-      return undefined;
-    }
-    report.pass("user-authorize", `authorization code caught on ${REDIRECT_URI}`);
-
-    const res = await ctx.fetch(as.token_endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-      body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier, client_id: clientId, redirect_uri: REDIRECT_URI, resource }).toString(),
-    });
-    const doc = await readJson(res);
-    for (const key of ["access_token", "refresh_token", "id_token"]) if (typeof doc?.[key] === "string") secrets.add(doc[key]);
-    const aud = typeof doc?.access_token === "string" ? jwtAudience(doc.access_token) : undefined;
-    const problems = [];
-    if (res.status !== 200) problems.push(`expected 200${doc?.error ? `; error=${doc.error}${doc.error_description ? ` error_description=${doc.error_description}` : ""}` : ""}`);
-    if (typeof doc?.access_token !== "string") problems.push("no access_token");
-    if (doc?.token_type && doc.token_type.toLowerCase() !== "bearer") problems.push(`token_type is ${doc.token_type}, not bearer`);
-    if (aud && !aud.includes(resource)) problems.push(`aud ${JSON.stringify(aud)} does not include ${resource}`);
-    const detail = `POST ${as.token_endpoint} ${res.status}${doc?.token_type ? ` token_type="${doc.token_type}"` : ""}${doc?.expires_in ? ` expires_in=${doc.expires_in}` : ""}${doc?.scope ? ` scope="${doc.scope}"` : ""} aud=${aud ? JSON.stringify(aud) : "(opaque token; /mcp checks it)"}`;
-    if (problems.length) {
-      report.fail("user-token", `${detail} (${problems.join("; ")})`);
-      return undefined;
-    }
-    report.pass("user-token", detail);
-    if (typeof doc.scope === "string") (ctx.scopes ??= new Map()).set(doc.access_token, doc.scope);
-    return doc.access_token;
-  } finally {
-    await loopback.close();
+  const query = await Promise.race([callback, new Promise((r) => setTimeout(() => r(undefined), 5000).unref())]);
+  if (!query) {
+    report.fail("user-authorize", `the redirect to ${redirect.href} did not reach the loopback listener`);
+    return undefined;
   }
+  const code = query.get("code");
+  if (code) secrets.add(code);
+  if (query.get("error")) {
+    report.fail("user-authorize", `${redirect.href} error=${query.get("error")}${query.get("error_description") ? ` error_description=${query.get("error_description")}` : ""}`);
+    return undefined;
+  }
+  if (query.get("state") !== state) {
+    report.fail("user-authorize", `${redirect.href} state does not match the one sent`);
+    return undefined;
+  }
+  if (!code) {
+    report.fail("user-authorize", `${redirect.href} has no code`);
+    return undefined;
+  }
+  report.pass("user-authorize", `authorization code caught on ${redirect.href}`);
+
+  const res = await ctx.fetch(as.token_endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+    body: new URLSearchParams({ grant_type: "authorization_code", code, code_verifier: verifier, client_id: clientId, redirect_uri: redirect.href, resource }).toString(),
+  });
+  const doc = await readJson(res);
+  for (const key of ["access_token", "refresh_token", "id_token"]) if (typeof doc?.[key] === "string") secrets.add(doc[key]);
+  const aud = typeof doc?.access_token === "string" ? jwtAudience(doc.access_token) : undefined;
+  const problems = [];
+  if (res.status !== 200) problems.push(`expected 200${doc?.error ? `; error=${doc.error}${doc.error_description ? ` error_description=${doc.error_description}` : ""}` : ""}`);
+  if (typeof doc?.access_token !== "string") problems.push("no access_token");
+  if (doc?.token_type && doc.token_type.toLowerCase() !== "bearer") problems.push(`token_type is ${doc.token_type}, not bearer`);
+  if (aud && !aud.includes(resource)) problems.push(`aud ${JSON.stringify(aud)} does not include ${resource}`);
+  const detail = `POST ${as.token_endpoint} ${res.status}${doc?.token_type ? ` token_type="${doc.token_type}"` : ""}${doc?.expires_in ? ` expires_in=${doc.expires_in}` : ""}${doc?.scope ? ` scope="${doc.scope}"` : ""} aud=${aud ? JSON.stringify(aud) : "(opaque token; /mcp checks it)"}`;
+  if (problems.length) {
+    report.fail("user-token", `${detail} (${problems.join("; ")})`);
+    return undefined;
+  }
+  report.pass("user-token", detail);
+  if (typeof doc.scope === "string") (ctx.scopes ??= new Map()).set(doc.access_token, doc.scope);
+  return doc.access_token;
 }
 
 
@@ -1888,62 +1897,71 @@ export async function run({ base: rawBase, env = process.env, fetch: fetchImpl =
   await step("healthz", () => checkHealth(ctx));
   await step("mcp-401", () => checkUnauthenticated(ctx));
   await step("mcp-landing", () => checkLanding(ctx));
-  const registered = await step("dcr", () => checkRegistration(ctx, as?.registration_endpoint));
-  ctx.cloud = cloudEnvironment(base, as?.authorization_endpoint ? new URL(as.authorization_endpoint).origin : undefined);
+  try {
+    ctx.loopback = await openLoopback();
+  } catch (err) {
+    report.fail("loopback", `cannot listen on ${LOOPBACK_HOST} for the sign-in redirect: ${err?.message ?? err}`);
+  }
+  try {
+    const registered = await step("dcr", () => checkRegistration(ctx, as?.registration_endpoint));
+    ctx.cloud = cloudEnvironment(base, as?.authorization_endpoint ? new URL(as.authorization_endpoint).origin : undefined);
 
-  if (mcpToken) {
-    report.note(`MCP OAuth token path: ${mcpToken.name} (a user token whose audience should be ${base}/mcp)`);
-    await step("mcp-token", () => checkSignedIn(ctx, "mcp-token", mcpToken.value));
-  } else {
-    report.skip("mcp-token", `MCP OAuth token path skipped: ${ENV_NAMES.mcpToken.join(" and ")} are unset (need a user token bound to aud ${base}/mcp)`);
-  }
-  if (writeToken) {
-    report.note(`write token path: ${writeToken.name} (declared to hold ${MEDIA_WRITE_SCOPES}; runs the media create and upload steps)`);
-    await step("write-token", () => checkSignedIn(ctx, "write-token", writeToken.value, { writeToken: true }));
-  }
-  const issuerOrigin = as?.authorization_endpoint ? new URL(as.authorization_endpoint).origin : undefined;
-  const pin = issuerOrigin ? testAccountIssuer(issuerOrigin) : null;
-  const password = pin?.passwordEnv && env[pin.passwordEnv] ? { name: pin.passwordEnv, value: env[pin.passwordEnv] } : undefined;
-  let userToken;
-  if (mcpToken) report.skip("user-token", `test account sign-in not used: ${mcpToken.name} is set`);
-  else if (!pin) {
-    report.skip("user-token", issuerOrigin
-      ? allowlistSkipDetail(issuerOrigin, ENV_NAMES.mcpToken.join(" or "))
-      : "test account sign-in skipped: the authorization server metadata has no authorization_endpoint");
-  } else if (!email || !password) {
-    const needed = [ENV_NAMES.testEmail[0], pin.passwordEnv];
-    const unset = needed.filter((n) => !env[n]);
-    const unprovisioned = pin.passwordEnv === "BLOWHORN_MCP_TEST_PASSWORD_STAGING" && !password
-      ? ` (${STAGING_ACCOUNT_UNPROVISIONED})`
-      : ` (it needs both ${needed.join(" and ")})`;
-    report.skip("user-token", `test account sign-in skipped: ${unset.join(" and ")} ${unset.length > 1 ? "are" : "is"} unset${unprovisioned}`);
-  } else if (!registered) report.skip("user-token", "test account sign-in skipped: no client_id, the dcr check failed");
-  else {
-    userToken = await step("user-token", () => obtainUserToken(ctx, as, registered.clientId, email, password));
-    if (userToken) {
-      await step("user-token-read-scopes", () => checkReadScopes(ctx, ctx.scopes?.get(userToken)));
-      await step("user-token-initialize", () => checkSignedIn(ctx, "user-token", userToken, { withoutWriteScope: true, scope: ctx.scopes?.get(userToken), requestedScopes: ctx.scopePlan.requested }));
-      // The root URL is the public one: a token for the root resource must get the same catalog on "/".
-      await step("user-token-root", () => checkRootSignedIn(ctx, as, registered.clientId, email, password));
+    if (mcpToken) {
+      report.note(`MCP OAuth token path: ${mcpToken.name} (a user token whose audience should be ${base}/mcp)`);
+      await step("mcp-token", () => checkSignedIn(ctx, "mcp-token", mcpToken.value));
+    } else {
+      report.skip("mcp-token", `MCP OAuth token path skipped: ${ENV_NAMES.mcpToken.join(" and ")} are unset (need a user token bound to aud ${base}/mcp)`);
     }
-  }
-  if (wrongAud) await step("wrong-audience", () => checkWrongAudience(ctx, wrongAud.value));
-  else if (userToken) {
-    // Staging must refuse the production MCP URI at the authorization server.
-    // Production already mints that URI for the gateway check below; do not
-    // add a skip or a second check there, so production counts stay the same.
-    if (ctx.cloud?.kind && ctx.cloud.kind !== "production") {
-      await step("invalid-target", () => checkInvalidTarget(ctx, as, registered.clientId, email, password));
+    if (writeToken) {
+      report.note(`write token path: ${writeToken.name} (declared to hold ${MEDIA_WRITE_SCOPES}; runs the media create and upload steps)`);
+      await step("write-token", () => checkSignedIn(ctx, "write-token", writeToken.value, { writeToken: true }));
     }
-    const resource = gatewayWrongAudienceResource(ctx.cloud?.kind);
-    const minted = await mintWrongAudienceToken(ctx, as, registered.clientId, email, password, resource);
-    if (minted.token) await step("wrong-audience", () => checkWrongAudience(ctx, minted.token));
-    else report.skip("wrong-audience", minted.reason ?? `${ENV_NAMES.wrongAudToken.join(" and ")} is unset and a token for ${resource} could not be minted`);
-  } else {
-    report.skip("wrong-audience", `${ENV_NAMES.wrongAudToken.join(" and ")} is unset (a token minted for another audience); audience binding not checked`);
-  }
+    const issuerOrigin = as?.authorization_endpoint ? new URL(as.authorization_endpoint).origin : undefined;
+    const pin = issuerOrigin ? testAccountIssuer(issuerOrigin) : null;
+    const password = pin?.passwordEnv && env[pin.passwordEnv] ? { name: pin.passwordEnv, value: env[pin.passwordEnv] } : undefined;
+    let userToken;
+    if (mcpToken) report.skip("user-token", `test account sign-in not used: ${mcpToken.name} is set`);
+    else if (!pin) {
+      report.skip("user-token", issuerOrigin
+        ? allowlistSkipDetail(issuerOrigin, ENV_NAMES.mcpToken.join(" or "))
+        : "test account sign-in skipped: the authorization server metadata has no authorization_endpoint");
+    } else if (!email || !password) {
+      const needed = [ENV_NAMES.testEmail[0], pin.passwordEnv];
+      const unset = needed.filter((n) => !env[n]);
+      const unprovisioned = pin.passwordEnv === "BLOWHORN_MCP_TEST_PASSWORD_STAGING" && !password
+        ? ` (${STAGING_ACCOUNT_UNPROVISIONED})`
+        : ` (it needs both ${needed.join(" and ")})`;
+      report.skip("user-token", `test account sign-in skipped: ${unset.join(" and ")} ${unset.length > 1 ? "are" : "is"} unset${unprovisioned}`);
+    } else if (!registered) report.skip("user-token", "test account sign-in skipped: no client_id, the dcr check failed");
+    else {
+      userToken = await step("user-token", () => obtainUserToken(ctx, as, registered.clientId, email, password));
+      if (userToken) {
+        await step("user-token-read-scopes", () => checkReadScopes(ctx, ctx.scopes?.get(userToken)));
+        await step("user-token-initialize", () => checkSignedIn(ctx, "user-token", userToken, { withoutWriteScope: true, scope: ctx.scopes?.get(userToken), requestedScopes: ctx.scopePlan.requested }));
+        // The root URL is the public one: a token for the root resource must get the same catalog on "/".
+        await step("user-token-root", () => checkRootSignedIn(ctx, as, registered.clientId, email, password));
+      }
+    }
+    if (wrongAud) await step("wrong-audience", () => checkWrongAudience(ctx, wrongAud.value));
+    else if (userToken) {
+      // Staging must refuse the production MCP URI at the authorization server.
+      // Production already mints that URI for the gateway check below; do not
+      // add a skip or a second check there, so production counts stay the same.
+      if (ctx.cloud?.kind && ctx.cloud.kind !== "production") {
+        await step("invalid-target", () => checkInvalidTarget(ctx, as, registered.clientId, email, password));
+      }
+      const resource = gatewayWrongAudienceResource(ctx.cloud?.kind);
+      const minted = await mintWrongAudienceToken(ctx, as, registered.clientId, email, password, resource);
+      if (minted.token) await step("wrong-audience", () => checkWrongAudience(ctx, minted.token));
+      else report.skip("wrong-audience", minted.reason ?? `${ENV_NAMES.wrongAudToken.join(" and ")} is unset and a token for ${resource} could not be minted`);
+    } else {
+      report.skip("wrong-audience", `${ENV_NAMES.wrongAudToken.join(" and ")} is unset (a token minted for another audience); audience binding not checked`);
+    }
 
-  if (registered) await step("dcr-cleanup", registered.cleanup);
+    if (registered) await step("dcr-cleanup", registered.cleanup);
+  } finally {
+    await ctx.loopback?.close();
+  }
 
   if (cloudToken) {
     report.note(`Cloud API token path: ${cloudToken.name}. This is a legacy Cloud API token, not an MCP OAuth audience-bound token.`);

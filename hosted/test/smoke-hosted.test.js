@@ -21,7 +21,7 @@ import { LANDING_HEADERS, landingPage } from "../src/landing.js";
 import { AUTHORIZATION_SERVER, PRM_PATH, PRM_ROOT, PUBLIC_ORIGIN, protectedResourceMetadata } from "../src/metadata.js";
 import { SENSITIVE_TOOLS, TOOLS_CONTRACT, TOOL_SCOPES, WRITE_SCOPES, WRITE_TOOLS, describeWithoutScope, expectedToolsForCloudVersion, floorVersionRequiring, scopeOf } from "../scripts/hosted-tools.js";
 import { toolsContractProblems } from "../scripts/tools-contract.js";
-import { BASE_SCOPES, CLIENT_NAME_PREFIX, ENV_NAMES, EXPECTED_TOOLS, MAX_LIST_PAGES, OPTIONAL_TOOLS, READ_TOOLS_CALLED, REDIRECT_URI, STAGING_ACCOUNT_UNPROVISIONED, SURFACE_CHANGE, USER_AGENT, WRONG_AUDIENCE_RESOURCE, judgeToolAnnotations, listAll, planGateSkip, run, scopePlan, toolErrorDetail } from "../scripts/smoke-hosted.js";
+import { BASE_SCOPES, CLIENT_NAME_PREFIX, ENV_NAMES, EXPECTED_TOOLS, MAX_LIST_PAGES, LOOPBACK_HOST, OPTIONAL_TOOLS, READ_TOOLS_CALLED, REDIRECT_PATH, STAGING_ACCOUNT_UNPROVISIONED, SURFACE_CHANGE, USER_AGENT, WRONG_AUDIENCE_RESOURCE, judgeToolAnnotations, listAll, planGateSkip, run, scopePlan, toolErrorDetail } from "../scripts/smoke-hosted.js";
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts", "smoke-hosted.js");
 const GOOD = "mcp-user-token-0123456789abcdef";
@@ -88,7 +88,6 @@ const WRITE_GRANT = "openid offline_access content:read content:write";
 /** A Google resumable session URL: a one-file bearer grant that must never reach the output or carry a credential. */
 const SESSION_URL = "https://upload.example.test/upload/drive/v3/files?upload_id=session-secret-0123456789";
 
-const LOOPBACK_ORIGIN = new URL(REDIRECT_URI).origin;
 const NO_TOKENS = Object.fromEntries(Object.values(ENV_NAMES).flat().map((n) => [n, ""]));
 
 /** The input schemas of the two media writes, as Cloud derives them from the schema: the payload fields flat, beside the organization selector. */
@@ -316,11 +315,13 @@ async function mockOrigin(t, options = {}) {
             const desc = err === "invalid_target"
               ? "The requested resource is not a protected resource this server issues tokens for."
               : "denied";
-            return redirect(302, `${REDIRECT_URI}?error=${err}&error_description=${encodeURIComponent(desc)}&state=${state.authorize.get("state")}`);
+            return redirect(302, `${state.authorize.get("redirect_uri")}?error=${err}&error_description=${encodeURIComponent(desc)}&state=${state.authorize.get("state")}`);
           }
-          return redirect(302, `${REDIRECT_URI}?code=${CODE}&scope=openid+offline_access&state=${state.authorize.get("state")}`);
+          return redirect(302, `${state.authorize.get("redirect_uri")}?code=${CODE}&scope=openid+offline_access&state=${state.authorize.get("state")}`);
         }
         if (q.has("login_verifier")) return signedIn ? redirect(302, `${state.urls.origin}/consent?consent_challenge=consent-1`) : json(401, { error: "no session" });
+        // Hydra answers an unregistered redirect_uri with an error page, never a redirect.
+        if (!state.registered?.redirect_uris?.includes(q.get("redirect_uri"))) return json(400, { error: "invalid_request", error_description: "The 'redirect_uri' parameter does not match any of the OAuth 2.0 Client's pre-registered redirect urls." });
         state.authorize = q;
         state.authorizes = [...(state.authorizes ?? []), q];
         return redirect(302, `${options.loginAt ?? state.urls.origin}/login?login_challenge=login-1`);
@@ -374,7 +375,7 @@ async function mockOrigin(t, options = {}) {
         state.token = form;
         state.tokens = [...(state.tokens ?? []), form];
         const challenge = createHash("sha256").update(form.get("code_verifier") ?? "").digest("base64url");
-        if (form.get("code") !== CODE || challenge !== state.authorize.get("code_challenge")) return json(400, { error: "invalid_grant" });
+        if (form.get("code") !== CODE || challenge !== state.authorize.get("code_challenge") || form.get("redirect_uri") !== state.authorize.get("redirect_uri")) return json(400, { error: "invalid_grant" });
         const resource = form.get("resource") ?? state.authorize.get("resource");
         const wrongMint = `${state.urls.origin}/mcp`;
         if (resource === state.urls.rootResource && options.refuseRoot) return json(400, { error: "invalid_target", error_description: "root resource not trusted" });
@@ -483,7 +484,7 @@ async function production(t, options) {
   mock.fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     mock.hosts.add(url.origin);
-    if (url.origin === LOOPBACK_ORIGIN) return fetch(input, init);
+    if (url.hostname === LOOPBACK_HOST) return fetch(input, init);
     return fetch(`${mock.origin}${url.pathname}${url.search}`, init);
   };
   return mock;
@@ -506,7 +507,7 @@ async function stagingCloud(t, options) {
   mock.fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     mock.hosts.add(url.origin);
-    if (url.origin === LOOPBACK_ORIGIN) return fetch(input, init);
+    if (url.hostname === LOOPBACK_HOST) return fetch(input, init);
     return fetch(`${mock.origin}${url.pathname}${url.search}`, init);
   };
   return mock;
@@ -541,9 +542,11 @@ test("no tokens: discovery, the 401 challenge and registration pass, the signed-
   assert.deepStrictEqual([...mock.hosts].sort(), [DEFAULT_BASE, PUBLIC_ORIGIN].sort(), "only the origin and the issuer the metadata named");
   assert.ok(mock.seen.every((s) => s.ua === USER_AGENT), "every request sends the smoke User-Agent");
   assert.ok(mock.seen.every((s) => !s.authorization), "no credential without a token");
-  assert.deepStrictEqual(mock.state.registered, {
+  const { redirect_uris: redirects, ...registered } = mock.state.registered;
+  assert.strictEqual(redirects.length, 1, "one redirect is registered");
+  assert.match(redirects[0], /^http:\/\/127\.0\.0\.1:[1-9]\d*\/oauth\/callback$/, "the redirect is the loopback on the port the run listens on");
+  assert.deepStrictEqual(registered, {
     client_name: `${CLIENT_NAME_PREFIX} 2026-11-12T17:00:00.000Z`,
-    redirect_uris: ["http://127.0.0.1:8976/oauth/callback"],
     grant_types: ["authorization_code", "refresh_token"],
     response_types: ["code"],
     token_endpoint_auth_method: "none",
@@ -900,9 +903,10 @@ test("test account verified: authorization code + PKCE through login and a plain
   const resources = (mock.state.authorizes ?? [mock.state.authorize]).map((a) => a.get("resource"));
   assert.deepStrictEqual(resources, ["https://mcp.blowhorn.ai/mcp", "https://mcp.blowhorn.ai", WRONG_AUDIENCE_RESOURCE]);
   const a = mock.state.authorizes[0];
+  const [redirectUri] = mock.state.registered.redirect_uris;
   assert.deepStrictEqual(
     { response_type: a.get("response_type"), client_id: a.get("client_id"), redirect_uri: a.get("redirect_uri"), scope: a.get("scope"), resource: a.get("resource"), code_challenge_method: a.get("code_challenge_method") },
-    { response_type: "code", client_id: "client-1", redirect_uri: REDIRECT_URI, scope: "openid offline_access", resource: "https://mcp.blowhorn.ai/mcp", code_challenge_method: "S256" },
+    { response_type: "code", client_id: "client-1", redirect_uri: redirectUri, scope: "openid offline_access", resource: "https://mcp.blowhorn.ai/mcp", code_challenge_method: "S256" },
   );
   const login = mock.state.login;
   assert.deepStrictEqual(Object.fromEntries(login.form), { identifier: EMAIL, password: PASSWORD, method: "password", csrf_token: CSRF });
@@ -917,13 +921,26 @@ test("test account verified: authorization code + PKCE through login and a plain
   const tok = tokens[0];
   assert.deepStrictEqual(
     { grant_type: tok.get("grant_type"), code: tok.get("code"), client_id: tok.get("client_id"), redirect_uri: tok.get("redirect_uri"), resource: tok.get("resource") },
-    { grant_type: "authorization_code", code: CODE, client_id: "client-1", redirect_uri: REDIRECT_URI, resource: "https://mcp.blowhorn.ai/mcp" },
+    { grant_type: "authorization_code", code: CODE, client_id: "client-1", redirect_uri: redirectUri, resource: "https://mcp.blowhorn.ai/mcp" },
   );
-  assert.ok(mock.hosts.has(new URL(REDIRECT_URI).origin), "the code arrived on the loopback redirect");
+  assert.ok(mock.hosts.has(new URL(redirectUri).origin), "the code arrived on the loopback redirect");
+  assert.ok(mock.state.authorizes.every((x) => x.get("redirect_uri") === redirectUri), "every mint of the run uses the one registered redirect");
   assert.ok(mock.seen.some((s) => s.authorization === `Bearer ${USER}`), "/mcp saw the obtained token");
   assert.ok(mock.seen.some((s) => s.authorization === `Bearer ${WRONG}`), "/mcp saw the wrong-audience token");
   assert.ok(mock.seen.every((s) => s.ua === USER_AGENT));
   for (const secret of [PASSWORD, CSRF, CSRF_COOKIE, SESSION, CODE, USER, ROOT_USER, REFRESH, WRONG, ...tokens.map((x) => x.get("code_verifier"))]) assert.ok(!out.includes(secret), `no secret in the output: ${secret.slice(0, 8)}`);
+});
+
+// Two make check runs at once on one computer must both pass: each run listens on its own redirect, so neither finds the port taken.
+test("two runs at once each listen on and register their own redirect, and both sign in with the test account", async (t) => {
+  const mocks = [await production(t, { consent: "form" }), await production(t, { consent: "form" })];
+  const runs = await Promise.all(mocks.map((mock) => smoke(mock, { ...ACCOUNT, SMOKE_HOSTED_ORGANIZATION_ID: "org-1" })));
+  for (const { code, status, out } of runs) {
+    assert.strictEqual(code, 0, out);
+    for (const name of ["dcr", "user-authorize", "user-token", "user-token-root", "wrong-audience"]) assert.strictEqual(status[name], "pass", `${name}\n${out}`);
+  }
+  const [first, second] = mocks.map((mock) => mock.state.registered.redirect_uris[0]);
+  assert.notStrictEqual(first, second, "the two runs registered different redirects");
 });
 
 test("test account: a root mint the authorization server refuses fails user-token-root, and the /mcp checks and wrong-audience still run", async (t) => {
