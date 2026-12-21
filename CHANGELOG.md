@@ -5,6 +5,9 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+## 1.5.1
+
+- Hosted gateway: allow trace headers in hosted CORS preflight (#140).
 - Hosted tool contract: the `results` floor (1.0.418) is released. Production
   Blowhorn Cloud serves its tools, so the floor drops `released: false` and
   the generated docs list `getActivityResult`, `listActivityMetrics`,
