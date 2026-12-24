@@ -16,6 +16,8 @@
  *   plugin plugins/claude/ holds only what the Claude plugin ships (the plugin directory reads that
  *          folder alone): required files, regular files, allowed types and sizes, a square icon
  *   pack   the npm tarball holds exactly the launcher's files
+ *   agents no skill is committed under .agents/skills, .claude/skills or .cursor/skills: fleet skills
+ *          load from koopverse/firstmate (skills/ and plugins/ hold the product skill, which stays)
  *
  * Every generated file and byte copy is compared as bytes, so the plugin folder's PNG is held too.
  *
@@ -376,9 +378,26 @@ function pack() {
   process.stdout.write(`ok npm tarball: ${files.join(", ")}\n`);
 }
 
-const CHECKS = { drift, copy, skill, facts, logo, plugin, pack };
+const AGENT_SKILL_DIRS = [".agents/skills", ".claude/skills", ".cursor/skills"];
 
-module.exports = { pluginProblems, mcpConfigProblems, proseWords, pngSize, frontmatter, factProblems, toolCopyProblems, pluginFiles, packFiles, RULES, rulesFor };
+// Fleet skills have one canonical copy, in koopverse/firstmate fleet/skills/, linked into
+// ~/.agents/skills on every fleet machine. A copy committed here drifts from it, so every path
+// under an agent skill folder is a problem. The product skill in skills/ and plugins/ is not one.
+function agentSkillProblems(files) {
+  return files.filter((f) => AGENT_SKILL_DIRS.some((d) => f === d || f.startsWith(d + "/")));
+}
+
+function agents() {
+  const problems = agentSkillProblems(repoFiles());
+  if (problems.length) {
+    fail(["Skills committed here instead of loaded from koopverse/firstmate fleet/skills/:", ...problems.map((f) => "  " + f), "Keep the one copy in koopverse/firstmate and delete these."]);
+  }
+  process.stdout.write("ok no agent skill copies under " + AGENT_SKILL_DIRS.join(", ") + "\n");
+}
+
+const CHECKS = { drift, copy, skill, facts, logo, plugin, pack, agents };
+
+module.exports = { agentSkillProblems, pluginProblems, mcpConfigProblems, proseWords, pngSize, frontmatter, factProblems, toolCopyProblems, pluginFiles, packFiles, RULES, rulesFor };
 
 if (require.main === module) {
   const names = process.argv.slice(2);

@@ -92,7 +92,13 @@ Notes for coding agents working in this repo.
   `new_sqlite_classes` migration, or a period differs.
   `hosted/schemas/rate-limits.schema.json` is the config shape. hosted/ is exempt
   from the local-only copy rules, never from the others.
-- **Cutting a release**: follow `.agents/skills/cut-release/SKILL.md`. The
+- **Agent skills**: fleet skills have one canonical copy, in
+  koopverse/firstmate `fleet/skills/`, and load from `~/.agents/skills/` on
+  every fleet machine. Never commit one under `.agents/skills`,
+  `.claude/skills` or `.cursor/skills`; `make check-agent-skills` fails if
+  one appears. `skills/blowhorn` (and its plugin byte copy) is the product
+  skill this repo ships, and stays here.
+- **Cutting a release**: follow the `blowhorn-mcp-cut-release` skill. The
   front door is `make cut-release MIN_CLOUD_VERSION=...` on master after the
   bump PR merges. `publish.yml` publishes npm and the MCP Registry, deploys
   the hosted gateway to production and staging, verifies Cloud's version,
