@@ -30,7 +30,7 @@ generate: tools/node_modules/ajv/package.json
 	node scripts/generate.js
 
 ## check: everything CI checks.
-check: check-drift validate check-copy check-skill check-facts check-logo check-plugin test check-pack hosted-check
+check: check-drift validate check-copy check-skill check-facts check-logo check-plugin test check-pack check-agent-skills hosted-check
 	@echo "make check: all checks passed"
 
 check-drift: tools/node_modules/ajv/package.json
@@ -59,6 +59,10 @@ test: tools/node_modules/ajv/package.json
 
 check-pack:
 	node scripts/check.js pack
+
+# Fail if a fleet skill is committed under .agents/skills, .claude/skills or .cursor/skills.
+check-agent-skills:
+	node scripts/check.js agents
 
 ## schemas-refresh: re-download schemas/vendor/* and rewrite SOURCES.json (network).
 schemas-refresh:
