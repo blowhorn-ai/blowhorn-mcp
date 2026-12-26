@@ -270,7 +270,7 @@ async function metadata(request, env, route) {
   if (request.method === "OPTIONS") {
     return new Response(null, {
       status: 204,
-      headers: { ...METADATA_CORS, "Access-Control-Allow-Methods": "GET, HEAD", "Access-Control-Allow-Headers": "Accept", "Access-Control-Max-Age": "600" },
+      headers: { ...METADATA_CORS, "Access-Control-Allow-Methods": "GET, HEAD", "Access-Control-Allow-Headers": "Accept, Mcp-Protocol-Version", "Access-Control-Max-Age": "600" },
     });
   }
   // Same flood control as the MCP routes: an unauthenticated read still spends the address limit.

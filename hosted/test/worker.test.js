@@ -242,6 +242,9 @@ test("public metadata is readable from any origin, each document names its own p
     assert.strictEqual(pre.res.headers.get("Access-Control-Allow-Origin"), "*");
     assert.strictEqual(pre.res.headers.get("Access-Control-Allow-Methods"), "GET, HEAD");
     assert.ok(!pre.res.headers.has("Access-Control-Allow-Credentials"));
+    // MCP clients send Mcp-Protocol-Version on discovery, so the preflight must allow it.
+    const allowed = pre.res.headers.get("Access-Control-Allow-Headers").split(/,\s*/);
+    for (const h of ["Accept", "Mcp-Protocol-Version"]) assert.ok(allowed.includes(h), `${prm} ${h}`);
   }
   assert.ok(calls.every((c) => !c.url.endsWith("/mcp") || c.init.headers.get("Authorization") === null));
   assert.ok(!calls.some((c) => c.url.includes("/.well-known/")), "metadata is answered here, never fetched from Cloud");
