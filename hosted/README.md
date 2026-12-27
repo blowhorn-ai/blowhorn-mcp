@@ -295,7 +295,7 @@ It is public, like the metadata documents.
   `Content-Security-Policy` (`default-src 'none'; style-src 'unsafe-inline';
   img-src 'self' data:; base-uri 'none'; form-action 'none';
   frame-ancestors 'none'`, so no script and nothing from the network);
-  `Cache-Control: public, max-age=60`; `Vary: Accept`;
+  `Cache-Control: public, max-age=60`; `Vary: Accept, Sec-Fetch-Mode, Authorization`;
   `X-Content-Type-Options: nosniff`. `HEAD` returns the same headers and no body.
 - **Per deployment.** The connector URL is the deployment's `PUBLIC_ORIGIN`, so
   staging shows `https://mcp-staging.blowhorn.ai`. The staging page is marked

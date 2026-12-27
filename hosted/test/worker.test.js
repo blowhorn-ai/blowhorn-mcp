@@ -335,7 +335,7 @@ function assertLandingHeaders(res, at) {
   assert.strictEqual(res.headers.get("Content-Security-Policy"), LANDING_CSP, at);
   assert.doesNotMatch(res.headers.get("Content-Security-Policy"), /script-src|https?:/, at);
   assert.match(res.headers.get("Cache-Control"), /^public, max-age=\d{1,3}$/, at);
-  assert.strictEqual(res.headers.get("Vary"), "Accept", at);
+  assert.strictEqual(res.headers.get("Vary"), "Accept, Sec-Fetch-Mode, Authorization", at);
   assert.strictEqual(res.headers.get("WWW-Authenticate"), null, at);
   assert.strictEqual(res.headers.get("Access-Control-Allow-Origin"), null, at);
 }
