@@ -5,6 +5,14 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Hosted tool contract: add the `run-summary` floor (production 1.0.429) with
+  `getRunSummary` and `listRunKinds`, the two reads production Blowhorn Cloud
+  has listed since 1.0.429. The scheduled hosted smoke had failed
+  `user-token-tools-list` on production every day since 2026-12-23 with those
+  two as extra tools. Staging still serves the 45 of the `results` floor, and
+  staging is held to whichever recorded set its list equals, so staging keeps
+  passing. The generated docs now list 47 tools.
+
 ## 1.5.1
 
 - Hosted gateway: allow trace headers in hosted CORS preflight (#140).

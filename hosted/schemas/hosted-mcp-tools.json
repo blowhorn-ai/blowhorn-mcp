@@ -31,6 +31,8 @@
     { "name": "listFollowerHistory", "access": "read", "scope": "analytics:read", "served": true, "sensitive": false, "planGated": true, "summary": "Lists follower totals over time for the organization's profiles and pages." },
     { "name": "listFollowerDemographics", "access": "read", "scope": "analytics:read", "served": true, "sensitive": false, "planGated": true, "summary": "Lists who follows the organization's pages, by location, job function, seniority, industry or company size." },
     { "name": "listRuns", "access": "read", "scope": "events:read", "served": true, "sensitive": false, "planGated": true, "summary": "Lists the posting client's run records: each action run or scheduler tick, with its status, counts and error." },
+    { "name": "getRunSummary", "access": "read", "scope": "events:read", "served": true, "sensitive": false, "planGated": true, "summary": "Summarizes the posting client's run records as counts, in total and grouped by command, profile, platform, host, source or kind." },
+    { "name": "listRunKinds", "access": "read", "scope": "events:read", "served": true, "sensitive": false, "planGated": true, "summary": "Lists the distinct kinds of run the posting client has recorded, to offer as filters for the run history." },
     { "name": "getEvents", "access": "read", "scope": "events:read", "served": true, "sensitive": false, "planGated": false, "summary": "Lists activity events." },
     { "name": "getProfiles", "access": "read", "scope": "profiles:read", "served": true, "sensitive": false, "planGated": false, "summary": "Lists the publishing profiles the caller can see; resolve a profile a person names to its `id` here." },
     { "name": "getProfileById", "access": "read", "scope": "profiles:read", "served": true, "sensitive": false, "planGated": false, "summary": "Reads one publishing profile." },
@@ -87,6 +89,12 @@
       "name": "results",
       "production": "1.0.418",
       "required": ["listContentItems", "getContentItem", "getMentionAliases", "insertContentItem", "updateContentItem", "updateContentItemFields", "retractContentItem", "getMediaAssetQuota", "listMediaAssets", "getMediaAsset", "createMediaAsset", "completeMediaAsset", "listRequests", "getRequest", "listSchedules", "getScheduleById", "createSchedule", "updateSchedule", "getOrgSchedulePause", "getOrgScheduleStop", "updateOrgSchedulePause", "updateOrgScheduleStop", "getActivityResult", "listActivityMetrics", "listContentMetrics", "listFollowerMetrics", "listFollowerHistory", "listFollowerDemographics", "listRuns", "getEvents", "getProfiles", "getProfileById", "getProfileConnections", "getProfileConnectionMappings", "getWorkspaces", "getWorkspaceById", "getProfilesOfWorkspace", "getConnections", "getDesktopConnectionsOfOrganization", "getPlatformSessions", "getChromeProfileMappings", "getUser", "getOrgs", "getFeaturesByOrganization", "getEntitlementSummary"],
+      "optional": []
+    },
+    {
+      "name": "run-summary",
+      "production": "1.0.429",
+      "required": ["listContentItems", "getContentItem", "getMentionAliases", "insertContentItem", "updateContentItem", "updateContentItemFields", "retractContentItem", "getMediaAssetQuota", "listMediaAssets", "getMediaAsset", "createMediaAsset", "completeMediaAsset", "listRequests", "getRequest", "listSchedules", "getScheduleById", "createSchedule", "updateSchedule", "getOrgSchedulePause", "getOrgScheduleStop", "updateOrgSchedulePause", "updateOrgScheduleStop", "getActivityResult", "listActivityMetrics", "listContentMetrics", "listFollowerMetrics", "listFollowerHistory", "listFollowerDemographics", "listRuns", "getRunSummary", "listRunKinds", "getEvents", "getProfiles", "getProfileById", "getProfileConnections", "getProfileConnectionMappings", "getWorkspaces", "getWorkspaceById", "getProfilesOfWorkspace", "getConnections", "getDesktopConnectionsOfOrganization", "getPlatformSessions", "getChromeProfileMappings", "getUser", "getOrgs", "getFeaturesByOrganization", "getEntitlementSummary"],
       "optional": []
     }
   ]

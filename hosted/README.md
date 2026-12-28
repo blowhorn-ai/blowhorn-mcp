@@ -449,6 +449,7 @@ from the newest:
 | schedule-controls | 1.0.415 | 23 | `updateContentItemFields`, `retractContentItem`, `createSchedule`, `updateSchedule`, `getOrgSchedulePause`, `getOrgScheduleStop`, `updateOrgSchedulePause` and `updateOrgScheduleStop` |
 | profiles-approvals | 1.0.416 | 37 | `getMentionAliases`, `listRequests`, `getRequest`, `getProfiles`, `getProfileById`, `getProfileConnections`, `getProfileConnectionMappings`, `getWorkspaces`, `getWorkspaceById`, `getProfilesOfWorkspace`, `getDesktopConnectionsOfOrganization`, `getUser`, `getOrgs` and `getFeaturesByOrganization` |
 | results | 1.0.418 | 45 | `getActivityResult`, `listActivityMetrics`, `listContentMetrics`, `listFollowerMetrics`, `listFollowerHistory`, `listFollowerDemographics`, `listRuns` and `getEntitlementSummary` |
+| run-summary | 1.0.429 | 47 | `getRunSummary` and `listRunKinds` |
 <!-- END GENERATED hosted-tools:floors -->
 
 The smoke derives each write's scope from the contract, so a write tool with

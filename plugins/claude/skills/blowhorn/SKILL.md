@@ -13,7 +13,7 @@ key to copy and no server to start. Each tool's own description in
 together.
 
 <!-- BEGIN GENERATED hosted-tools:skill: scripts/generate.js writes this from hosted/schemas/hosted-mcp-tools.json; edit that file and run make generate -->
-The hosted server lists 45 tools: 35 read and ten write.
+The hosted server lists 47 tools: 37 read and ten write.
 
 | Tool | Access | Scope | Plan-gated | What it does |
 |------|--------|-------|------------|--------------|
@@ -46,6 +46,8 @@ The hosted server lists 45 tools: 35 read and ten write.
 | `listFollowerHistory` | Read | `analytics:read` | Yes | Lists follower totals over time for the organization's profiles and pages. |
 | `listFollowerDemographics` | Read | `analytics:read` | Yes | Lists who follows the organization's pages, by location, job function, seniority, industry or company size. |
 | `listRuns` | Read | `events:read` | Yes | Lists the posting client's run records: each action run or scheduler tick, with its status, counts and error. |
+| `getRunSummary` | Read | `events:read` | Yes | Summarizes the posting client's run records as counts, in total and grouped by command, profile, platform, host, source or kind. |
+| `listRunKinds` | Read | `events:read` | Yes | Lists the distinct kinds of run the posting client has recorded, to offer as filters for the run history. |
 | `getEvents` | Read | `events:read` | No | Lists activity events. |
 | `getProfiles` | Read | `profiles:read` | No | Lists the publishing profiles the caller can see; resolve a profile a person names to its `id` here. |
 | `getProfileById` | Read | `profiles:read` | No | Reads one publishing profile. |
