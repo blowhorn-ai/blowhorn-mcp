@@ -12,6 +12,11 @@
  * (#/...) refs. After a refresh the derived JSON Schema is regenerated
  * (scripts/org-required-schema.js).
  *
+ * Every download, parse and hash, and the regeneration of the derived JSON
+ * Schema, happens before any file is written, so a network or parse failure
+ * partway through leaves the vendor folder, SOURCES.json and the generated
+ * schema exactly as they were instead of half-applied.
+ *
  * blowhorn-ai/blowhorn is private, so its files need a GitHub token in
  * GITHUB_TOKEN or GH_TOKEN (for example `GITHUB_TOKEN=$(gh auth token)`).
  * The token is sent only to raw.githubusercontent.com and never printed.
@@ -77,7 +82,7 @@ async function download(repo, ref, file) {
   return Buffer.from(await res.arrayBuffer());
 }
 
-/** Downloads one source into its folder and returns its SOURCES.json entry. */
+/** Downloads one source, with every file its $refs reach, into memory and returns its SOURCES.json entry plus the bytes. Writes nothing. */
 async function refresh({ repo, ref, sourcePr, dir, roots }) {
   const queue = [...roots];
   const seen = new Set();
@@ -89,10 +94,7 @@ async function refresh({ repo, ref, sourcePr, dir, roots }) {
     if (file.startsWith("..")) throw new Error(`${repo} ${file}: $ref leaves the repo`);
     const bytes = await download(repo, ref, file);
     const refs = file.endsWith(".json") ? refTargets(JSON.parse(bytes.toString("utf8")), file) : [];
-    const dest = path.join(VENDOR, dir, file);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, bytes);
-    files.push({ path: file, sha256: crypto.createHash("sha256").update(bytes).digest("hex") });
+    files.push({ path: file, bytes, sha256: crypto.createHash("sha256").update(bytes).digest("hex") });
     process.stdout.write(`fetched ${repo} ${file}\n`);
     queue.push(...refs);
   }
@@ -101,12 +103,36 @@ async function refresh({ repo, ref, sourcePr, dir, roots }) {
 }
 
 async function main() {
-  const sources = [];
-  for (const source of SOURCES) sources.push(await refresh(source));
+  // Download, parse and hash every source before writing any of them.
+  const downloaded = [];
+  for (const source of SOURCES) downloaded.push(await refresh(source));
+
+  // Regenerate the derived JSON Schema from the downloaded bytes, still
+  // before writing, so a document the generator rejects writes nothing.
+  const { OUT, API_FILE, generate } = await import("./org-required-schema.js");
+  const api = downloaded.find((s) => s.repo === "meshery/schemas");
+  if (!api) throw new Error("SOURCES.json: no meshery/schemas source");
+  const apiFile = api.files.find((f) => f.path === API_FILE);
+  if (!apiFile) throw new Error(`${api.repo} ${API_FILE}: not downloaded`);
+  const generated = JSON.stringify(generate(apiFile.bytes.toString("utf8"), api), null, 2) + "\n";
+
+  for (const { dir, files } of downloaded) {
+    for (const { path: file, bytes } of files) {
+      const dest = path.join(VENDOR, dir, file);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, bytes);
+    }
+  }
+  const sources = downloaded.map(({ repo, ref, sourcePr, dir, files }) => ({
+    repo,
+    ref,
+    sourcePr,
+    dir,
+    files: files.map(({ path: file, sha256 }) => ({ path: file, sha256 })),
+  }));
   fs.writeFileSync(path.join(VENDOR, "SOURCES.json"), JSON.stringify({ sources }, null, 2) + "\n");
-  const { OUT, expected } = await import("./org-required-schema.js");
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
-  fs.writeFileSync(OUT, expected());
+  fs.writeFileSync(OUT, generated);
   process.stdout.write(`generated ${path.relative(HOSTED, OUT)}\n`);
 }
 
