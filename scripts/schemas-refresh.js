@@ -17,13 +17,20 @@ const SOURCES = path.join(VENDOR, "SOURCES.json");
 
 async function main() {
   const sources = JSON.parse(fs.readFileSync(SOURCES, "utf8"));
+  // Download and check every schema before writing any of them, so a
+  // failure partway through leaves the vendor folder exactly as it was
+  // instead of half-applied against the old hashes in SOURCES.json.
+  const downloaded = [];
   for (const entry of sources.files) {
     const res = await fetch(entry.url, { redirect: "follow" });
     if (!res.ok) throw new Error(`${entry.url}: HTTP ${res.status}`);
     const bytes = Buffer.from(await res.arrayBuffer());
     JSON.parse(bytes.toString("utf8"));
-    fs.writeFileSync(path.join(VENDOR, entry.file), bytes);
     const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+    downloaded.push({ entry, bytes, sha256 });
+  }
+  for (const { entry, bytes, sha256 } of downloaded) {
+    fs.writeFileSync(path.join(VENDOR, entry.file), bytes);
     process.stdout.write(`${sha256 === entry.sha256 ? "unchanged" : "updated  "} ${entry.file}\n`);
     entry.sha256 = sha256;
   }
