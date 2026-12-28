@@ -211,9 +211,11 @@ it.
 4. **What an AI app can never do.** No tool approves or denies a request or
    lifts a hold: that is a person's decision in the app, so an AI app can
    never approve its own work. No tool returns a password, token or other
-   secret, and none publishes immediately. This skill uses only the hosted
-   MCP API at https://mcp.blowhorn.ai for drafting, queuing, scheduling,
-   approvals, analytics, and connection and profile status. Never ask for a
+   secret, and none publishes immediately. Every Blowhorn tool call goes
+   to the hosted MCP API at https://mcp.blowhorn.ai, for drafting, queuing,
+   scheduling, approvals, analytics, connection and profile status, and
+   starting a media upload. The bytes of an image or video go only to the
+   one-file upload URL that `createMediaAsset` returns. Never ask for a
    password or a token: sign-in happens in the client's OAuth flow. If a profile needs to
    sign in again, say so and leave it to the person. When the plan has
    publish approval, an AI app also cannot create or re-arm a live
