@@ -29,5 +29,6 @@ test("the page escapes its origin and carries no script permission in its header
   const page = landingPage({ name: "production", publicOrigin: 'https://x.test/"><b>' });
   assert.ok(!page.includes("<b>"));
   assert.ok(!/script-src/.test(LANDING_HEADERS["Content-Security-Policy"]));
+  assert.strictEqual(LANDING_HEADERS.Vary, "Accept, Sec-Fetch-Mode, Authorization");
   assert.ok(landingPage(deployment({ CLOUD_API_BASE: "https://staging-cloud.layer5.io", PUBLIC_ORIGIN: "https://mcp-staging.blowhorn.ai" })).includes("Staging."));
 });

@@ -4,7 +4,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
 const path = require("node:path");
-const { pluginProblems, pluginFiles, mcpConfigProblems, proseWords, pngSize, frontmatter, factProblems, packFiles, RULES, rulesFor } = require("../scripts/check.js");
+const { agentSkillProblems, pluginProblems, pluginFiles, mcpConfigProblems, proseWords, pngSize, frontmatter, factProblems, packFiles, RULES, rulesFor } = require("../scripts/check.js");
 
 const broken = (line) => RULES.filter(([, re]) => re.test(line)).map(([rule]) => rule);
 
@@ -17,6 +17,12 @@ test("pngSize reads width and height from the IHDR chunk, and null for anything 
 test("frontmatter reads the leading --- block, and null when there is none", () => {
   assert.deepStrictEqual(frontmatter("---\nname: blowhorn\ndescription: \"Use it.\"\n---\n# Body\n"), { name: "blowhorn", description: "Use it." });
   assert.strictEqual(frontmatter("# No frontmatter\n"), null);
+});
+
+test("agentSkillProblems flags skill copies in agent skill folders and keeps the product skill", () => {
+  const files = [".agents/skills/cut-release/SKILL.md", ".claude/skills/x", ".cursor/skills/y/SKILL.md", ".claude/settings.json", "skills/blowhorn/SKILL.md", "plugins/claude/skills/blowhorn/SKILL.md"];
+  assert.deepStrictEqual(agentSkillProblems(files), [".agents/skills/cut-release/SKILL.md", ".claude/skills/x", ".cursor/skills/y/SKILL.md"]);
+  assert.deepStrictEqual(agentSkillProblems(["skills/blowhorn/SKILL.md", ".agents/skillset/a"]), []);
 });
 
 test("packFiles reads npm pack --json output from npm 10 and 11 (an array) and npm 12 (keyed by name)", () => {

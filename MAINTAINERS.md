@@ -52,7 +52,8 @@ exists, and it always includes the hosted deploy and verification:
    The workflow verifies Cloud; it does not trigger a Cloud or schemas
    release.
 
-The procedure an agent follows is `.agents/skills/cut-release/SKILL.md`.
+The procedure an agent follows is the `blowhorn-mcp-cut-release` skill in
+koopverse/firstmate `fleet/skills/`.
 
 ## One-time setup (done for 0.1.0)
 
@@ -111,7 +112,7 @@ can publish.
 
 ## Every release
 
-1. Confirm the chain in `.agents/skills/cut-release/SKILL.md`: any `x-mcp`
+1. Confirm the chain in the `blowhorn-mcp-cut-release` skill: any `x-mcp`
    schemas release and the Cloud bump are already out, and production Cloud
    meets the floor you will pass as `MIN_CLOUD_VERSION`. Check with
    `make check-cloud-version MIN_CLOUD_VERSION=...`.
@@ -235,7 +236,9 @@ hand.
 Claude Code opened in this repo offers a project `blowhorn` MCP server from
 the generated root `.mcp.json`. That
 server is the hosted one at `https://mcp.blowhorn.ai`. Sign in with
-OAuth when the client asks.
+OAuth when the client asks. The committed `.claude/settings.json` and
+`.claude/hooks/no-ai-attribution.sh` keep every Claude Code session here,
+local and cloud, from adding AI attribution to commits and PRs.
 
 ## Claude plugin directory
 

@@ -5,6 +5,35 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Hosted tool contract: add the `run-summary` floor (production 1.0.429) with
+  `getRunSummary` and `listRunKinds`, the two reads production Blowhorn Cloud
+  has listed since 1.0.429. The scheduled hosted smoke had failed
+  `user-token-tools-list` on production every day since 2026-12-23 with those
+  two as extra tools. Staging still serves the 45 of the `results` floor, and
+  staging is held to whichever recorded set its list equals, so staging keeps
+  passing. The generated docs now list 47 tools.
+
+## 1.5.1
+
+- Hosted gateway: allow trace headers in hosted CORS preflight (#140).
+- Hosted tool contract: the `results` floor (1.0.418) is released. Production
+  Blowhorn Cloud serves its tools, so the floor drops `released: false` and
+  the generated docs list `getActivityResult`, `listActivityMetrics`,
+  `listContentMetrics`, `listFollowerMetrics`, `listFollowerHistory`,
+  `listFollowerDemographics`, `listRuns` and `getEntitlementSummary` as
+  available.
+  The production hosted smoke had failed `user-token-floor-released` on
+  every scheduled run since production reached that version.
+- Hosted smoke: the test account sign-in listens on a loopback port the OS
+  picks for each run and registers that exact redirect, instead of the fixed
+  `http://127.0.0.1:8976/oauth/callback`. Two `make check` runs at once on
+  one computer no longer fail the hosted smoke tests with `EADDRINUSE`.
+
+- npm launcher: `package.json` `os` is now `["darwin", "win32"]`, so
+  `npm install -g blowhorn-mcp` no longer stops with `EBADPLATFORM` on a
+  win32 machine. The launcher already looks for the engine in the app's
+  install folder there. macOS behaves as before; other platforms and win32
+  on Arm stay unsupported.
 - Claude plugin directory: the Claude plugin moves to its own minimal folder,
   `plugins/claude/` (the path to enter in the submission form), because the
   directory validator rejected the repo root. `scripts/generate.js` writes its
@@ -49,6 +78,12 @@ launcher's, which every listing file follows.
   README, llms-install, listing copy, `hosted/README.md` and the Tool
   contract section of MAINTAINERS.md follow, and stale claims go: read
   scopes are enforced, and the server offers resources and prompts.
+- Docs: the README sets up Claude Desktop with a custom connector under
+  Connectors, not a `claude_desktop_config.json` entry. Claude Desktop skips
+  an entry with a URL and no command in that file.
+- Docs: the Cline entry in `llms-install.md` sets
+  `"type": "streamableHttp"`. Without it Cline falls back to its legacy SSE
+  transport, which the hosted server does not speak.
 
 ## 1.5.0
 

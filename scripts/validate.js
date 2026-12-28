@@ -9,7 +9,7 @@
  *   node scripts/validate.js   validate the files in the repo
  *
  * Ajv comes from tools/node_modules (`make install`): the root package's
- * "os": ["darwin"] stops npm installing anything at the root elsewhere.
+ * "os": ["darwin", "win32"] stops npm installing anything at the root elsewhere.
  */
 const crypto = require("node:crypto");
 const fs = require("node:fs");

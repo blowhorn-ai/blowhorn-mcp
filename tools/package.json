@@ -2,7 +2,7 @@
   "name": "blowhorn-mcp-tools",
   "version": "0.0.0",
   "private": true,
-  "description": "Development tooling for blowhorn-mcp: schema validation for the generated listing files. Kept apart from the root package, whose \"os\": [\"darwin\"] makes npm refuse to install anything on other platforms.",
+  "description": "Development tooling for blowhorn-mcp: schema validation for the generated listing files. Kept apart from the root package, whose \"os\": [\"darwin\", \"win32\"] makes npm refuse to install anything on other platforms.",
   "license": "Apache-2.0",
   "devDependencies": {
     "ajv": "8.20.0",

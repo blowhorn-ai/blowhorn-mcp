@@ -3,16 +3,17 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { BEGIN, END, DOC_REGIONS, arrivingTools, handCopy, handCopyProblems, liveFloor, nextFloor, readContract, renderDoc, renderDocs, servedTools, words } = require("../scripts/tools-docs.js");
 const { toolCopyProblems } = require("../scripts/check.js");
 const { validateDoc } = require("../scripts/validate.js");
+const { scratchFolders } = require("./support/scratch.js");
 
 const ROOT = path.join(__dirname, "..");
 const CONTRACT = readContract();
 const LISTING = require("../listing/listing.json");
+const scratch = scratchFolders("blowhorn-tools-docs-");
 const read = (file) => fs.readFileSync(path.join(ROOT, file), "utf8");
 const region = (name) => `${BEGIN(name)}\nstale\n${END(name)}`;
 
@@ -153,14 +154,10 @@ test("hand-written copy may not state a tool count, and only names tools and sco
 });
 
 test("make generate into a scratch tree writes the docs as they are, so a hand edit inside a region is drift", () => {
-  const out = fs.mkdtempSync(path.join(os.tmpdir(), "blowhorn-tools-docs-"));
-  try {
-    const r = spawnSync(process.execPath, [path.join(ROOT, "scripts", "generate.js"), "--out", out], { encoding: "utf8" });
-    assert.strictEqual(r.status, 0, r.stderr);
-    for (const file of Object.keys(DOC_REGIONS)) assert.strictEqual(fs.readFileSync(path.join(out, file), "utf8"), read(file), `${file} is out of date: run make generate`);
-    const edited = read("README.md").replace(/lists \d+ tools/, "lists 99 tools");
-    assert.notStrictEqual(renderDoc("README.md", edited, CONTRACT), edited);
-  } finally {
-    fs.rmSync(out, { recursive: true, force: true });
-  }
+  const out = scratch();
+  const r = spawnSync(process.execPath, [path.join(ROOT, "scripts", "generate.js"), "--out", out], { encoding: "utf8" });
+  assert.strictEqual(r.status, 0, r.stderr);
+  for (const file of Object.keys(DOC_REGIONS)) assert.strictEqual(fs.readFileSync(path.join(out, file), "utf8"), read(file), `${file} is out of date: run make generate`);
+  const edited = read("README.md").replace(/lists \d+ tools/, "lists 99 tools");
+  assert.notStrictEqual(renderDoc("README.md", edited, CONTRACT), edited);
 });

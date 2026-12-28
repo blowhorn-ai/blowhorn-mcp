@@ -212,7 +212,7 @@ test("OPTIONS /mcp is 204 only for an allowed origin, and never reaches Cloud", 
   assert.strictEqual(ok.res.headers.get("Access-Control-Allow-Origin"), ALLOWED);
   assert.strictEqual(ok.res.headers.get("Access-Control-Allow-Methods"), "POST, GET, DELETE");
   const allowHeaders = ok.res.headers.get("Access-Control-Allow-Headers").split(/,\s*/);
-  for (const h of ["Authorization", "Content-Type", "Accept", "Mcp-Protocol-Version", "Mcp-Session-Id", "Last-Event-ID"]) assert.ok(allowHeaders.includes(h), h);
+  for (const h of ["Authorization", "Content-Type", "Accept", "Mcp-Protocol-Version", "Mcp-Session-Id", "Last-Event-ID", "traceparent", "tracestate"]) assert.ok(allowHeaders.includes(h), h);
   assert.match(ok.res.headers.get("Access-Control-Expose-Headers"), /\bMcp-Session-Id\b/);
   assert.match(ok.res.headers.get("Access-Control-Expose-Headers"), /\bWWW-Authenticate\b/);
   assert.strictEqual((await call(new Request(MCP, { method: "OPTIONS", headers: { Origin: FOREIGN } }))).res.status, 403);
@@ -242,6 +242,9 @@ test("public metadata is readable from any origin, each document names its own p
     assert.strictEqual(pre.res.headers.get("Access-Control-Allow-Origin"), "*");
     assert.strictEqual(pre.res.headers.get("Access-Control-Allow-Methods"), "GET, HEAD");
     assert.ok(!pre.res.headers.has("Access-Control-Allow-Credentials"));
+    // MCP clients send Mcp-Protocol-Version on discovery, so the preflight must allow it.
+    const allowed = pre.res.headers.get("Access-Control-Allow-Headers").split(/,\s*/);
+    for (const h of ["Accept", "Mcp-Protocol-Version"]) assert.ok(allowed.includes(h), `${prm} ${h}`);
   }
   assert.ok(calls.every((c) => !c.url.endsWith("/mcp") || c.init.headers.get("Authorization") === null));
   assert.ok(!calls.some((c) => c.url.includes("/.well-known/")), "metadata is answered here, never fetched from Cloud");
@@ -332,7 +335,7 @@ function assertLandingHeaders(res, at) {
   assert.strictEqual(res.headers.get("Content-Security-Policy"), LANDING_CSP, at);
   assert.doesNotMatch(res.headers.get("Content-Security-Policy"), /script-src|https?:/, at);
   assert.match(res.headers.get("Cache-Control"), /^public, max-age=\d{1,3}$/, at);
-  assert.strictEqual(res.headers.get("Vary"), "Accept", at);
+  assert.strictEqual(res.headers.get("Vary"), "Accept, Sec-Fetch-Mode, Authorization", at);
   assert.strictEqual(res.headers.get("WWW-Authenticate"), null, at);
   assert.strictEqual(res.headers.get("Access-Control-Allow-Origin"), null, at);
 }

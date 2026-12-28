@@ -39,7 +39,7 @@ Notes for coding agents working in this repo.
 - **Copy rules** (all text files except `LICENSE`, `schemas/vendor/` and
   lock files): hyphens, never em or en dashes; say "Blowhorn"; no persona
   names. Clients connect to the hosted server at mcp.blowhorn.ai and may
-  sign in with OAuth. The npm launcher runs on macOS only. Never name Cloud's
+  sign in with OAuth. The npm launcher installs on macOS and win32 (`os` in `package.json`). Never name Cloud's
   origin hostname outside `hosted/`. The npm package
   and the official MCP Registry entry are published; other marketplace
   listings are future tense until they exist. A self-hosted repo marketplace
@@ -92,7 +92,13 @@ Notes for coding agents working in this repo.
   `new_sqlite_classes` migration, or a period differs.
   `hosted/schemas/rate-limits.schema.json` is the config shape. hosted/ is exempt
   from the local-only copy rules, never from the others.
-- **Cutting a release**: follow `.agents/skills/cut-release/SKILL.md`. The
+- **Agent skills**: fleet skills have one canonical copy, in
+  koopverse/firstmate `fleet/skills/`, and load from `~/.agents/skills/` on
+  every fleet machine. Never commit one under `.agents/skills`,
+  `.claude/skills` or `.cursor/skills`; `make check-agent-skills` fails if
+  one appears. `skills/blowhorn` (and its plugin byte copy) is the product
+  skill this repo ships, and stays here.
+- **Cutting a release**: follow the `blowhorn-mcp-cut-release` skill. The
   front door is `make cut-release MIN_CLOUD_VERSION=...` on master after the
   bump PR merges. `publish.yml` publishes npm and the MCP Registry, deploys
   the hosted gateway to production and staging, verifies Cloud's version,
@@ -105,8 +111,18 @@ Notes for coding agents working in this repo.
   is optional. Never cut a desktop
   DMG from this repository, and never trigger a Cloud or schemas release
   from here.
+- **No AI attribution**: commits, PR titles and bodies, comments and merge
+  commits carry no AI tool attribution (no co-author or sign-off trailer
+  naming an AI tool, no "Generated with" footer, no session link) and no AI
+  tool identity as author or committer. Commits are signed off (DCO) by the
+  human author. This is enforced for Claude Code sessions, local and cloud,
+  by `.claude/hooks/no-ai-attribution.sh` and the `attribution` keys in
+  `.claude/settings.json`. The hook checks only that text: files may
+  mention or link to any vendor.
 - **Tests** run behavior (execute scripts and the launcher, parse output);
-  never grep source code.
+  never grep source code. Scratch folders in `test/` come from
+  `test/support/scratch.js`, which removes them; `test/scratch.test.js` fails
+  when a run leaves anything in the temp folder.
 - **Project MCP server**: Claude Code in this repo offers a project
   `blowhorn` MCP server from the root `.mcp.json`. It is the hosted server at `https://mcp.blowhorn.ai`.
   Sign in with OAuth when the client asks.

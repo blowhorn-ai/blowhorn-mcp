@@ -21,7 +21,7 @@ export const LANDING_HEADERS = Object.freeze({
   "Content-Type": "text/html; charset=utf-8",
   "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "Cache-Control": "public, max-age=60",
-  Vary: "Accept",
+  Vary: "Accept, Sec-Fetch-Mode, Authorization",
   "X-Content-Type-Options": "nosniff",
 });
 

@@ -5,14 +5,12 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { EventEmitter } = require("node:events");
 const L = require("../lib/launcher-common.js");
+const { scratchFolders } = require("./support/scratch.js");
 
-function scratch() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), "launcher-common-"));
-}
+const scratch = scratchFolders("launcher-common-");
 
 function write(file, text, mode = 0o644) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -92,12 +90,35 @@ test("findInstalledProgram never answers the calling launcher or a node script",
   }
 });
 
+test("findInstalledProgram and findInstalledLauncher check only the head of a large candidate", () => {
+  const root = scratch();
+  const self = write(path.join(root, "self", "blowhorn-axi"), "#!/usr/bin/env node\n", 0o755);
+  const largeNodeScript = write(path.join(root, "a", "blowhorn-axi"), "#!/usr/bin/env node\n", 0o755);
+  const largeProgram = write(path.join(root, "b", "blowhorn-axi"), "MZ", 0o755);
+  // Sparse, so the candidates are large without writing hundreds of megabytes.
+  fs.truncateSync(largeNodeScript, 256 * 1024 * 1024);
+  fs.truncateSync(largeProgram, 256 * 1024 * 1024);
+  const started = Date.now();
+  assert.strictEqual(L.findInstalledProgram([largeNodeScript, largeProgram], self, "darwin"), largeProgram);
+  assert.strictEqual(L.findInstalledLauncher([largeNodeScript, largeProgram], self), largeProgram);
+  assert.ok(Date.now() - started < 2000, "checking a large candidate took too long");
+});
+
+test("findInstalledProgram takes an empty or short candidate as a program", () => {
+  const root = scratch();
+  const self = write(path.join(root, "self", "blowhorn-axi"), "#!/usr/bin/env node\n", 0o755);
+  const empty = write(path.join(root, "a", "blowhorn-axi"), "", 0o755);
+  const short = write(path.join(root, "b", "blowhorn-axi"), "#!", 0o755);
+  assert.strictEqual(L.findInstalledProgram([empty], self, "darwin"), empty);
+  assert.strictEqual(L.findInstalledProgram([short], self, "darwin"), short);
+});
+
 test("installDirs: ~/.local/bin on macOS, the per-user install's engine folder on Windows", () => {
   assert.deepStrictEqual(L.installDirs({}, "/Users/jo", "darwin"), ["/Users/jo/.local/bin"]);
   assert.deepStrictEqual(L.installDirs({ LOCALAPPDATA: "C:\\Users\\Jo Doe\\AppData\\Local" }, "C:\\Users\\Jo Doe", "win32"), [
-    "C:\\Users\\Jo Doe\\AppData\\Local\\Programs\\Blowhorn\\resources\\engine\\bin",
+    "C:\\Users\\Jo Doe\\AppData\\Local\\Programs\\blowhorn-desktop\\resources\\engine\\bin",
   ]);
-  assert.deepStrictEqual(L.installDirs({}, "C:\\Users\\jo", "win32"), ["C:\\Users\\jo\\AppData\\Local\\Programs\\Blowhorn\\resources\\engine\\bin"]);
+  assert.deepStrictEqual(L.installDirs({}, "C:\\Users\\jo", "win32"), ["C:\\Users\\jo\\AppData\\Local\\Programs\\blowhorn-desktop\\resources\\engine\\bin"]);
 });
 
 test("launcherLoop is set only by a launcher's own child", () => {
