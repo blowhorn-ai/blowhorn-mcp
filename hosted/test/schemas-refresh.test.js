@@ -93,7 +93,7 @@ function run(hosted, routes) {
     ].join("\n"),
   );
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, ["--import", pathToFileURL(preload).href, path.join(hosted, "scripts", "schemas-refresh.js")], {
+    const child = spawn(process.execPath, ["--import", pathToFileURL(preload).href, fs.realpathSync(path.join(hosted, "scripts", "schemas-refresh.js"))], {
       env: { ...process.env, MOCK_ROUTES: JSON.stringify(routes), GITHUB_TOKEN: "", GH_TOKEN: "" },
     });
     let stdout = "";
