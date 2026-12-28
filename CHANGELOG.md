@@ -5,6 +5,8 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+## 1.5.2
+
 - Claude plugin: drop the unrecognized `privacyPolicyUrl` field from the
   generated plugin manifest, and describe every Blowhorn tool call as going
   to the hosted MCP API at https://mcp.blowhorn.ai, including starting a
@@ -19,6 +21,18 @@ launcher's, which every listing file follows.
   two as extra tools. Staging still serves the 45 of the `results` floor, and
   staging is held to whichever recorded set its list equals, so staging keeps
   passing. The generated docs now list 47 tools.
+
+- Hosted gateway: allow `Mcp-Protocol-Version` in the OAuth metadata CORS
+  preflight, which MCP clients send when they fetch that metadata (#163).
+- Hosted gateway: the landing page's `Vary` header lists `Accept`,
+  `Sec-Fetch-Mode` and `Authorization`, every header that selects between
+  the landing page and the 401 OAuth challenge, so a shared cache no longer
+  serves the landing page to a request that should get the challenge (#165).
+- npm launcher: check for a node shebang by reading only the first 200 bytes
+  of each candidate, instead of reading the whole file (#158).
+- Schema refresh: `schemas-refresh` and `hosted/scripts/schemas-refresh.js`
+  download, parse and hash every vendored file before writing any of them, so
+  a failed refresh leaves the tree as it was (#167, #168).
 
 ## 1.5.1
 
