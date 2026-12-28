@@ -259,7 +259,7 @@ event for each call. Those now belong to Cloud, so:
 - The code and shape come from the vendored OpenAPI document
   `schemas/vendor/meshery/schemas/constructs/v1beta2/core/api.yml`
   (`OrganizationSelectionRequiredError`, pinned in
-  `schemas/vendor/SOURCES.json`). `make hosted-schemas-refresh` regenerates
+  `schemas/vendor/SOURCES.json`). `make hosted-schemas-refresh` downloads every file before writing any (all or nothing) and regenerates
   the JSON Schema `schemas/generated/org-required.schema.json` from it
   (`scripts/org-required-schema.js`; the `yaml` parser is a dev dependency
   only, the Worker imports the generated JSON), and `make hosted-check`
