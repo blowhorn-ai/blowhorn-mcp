@@ -22,7 +22,7 @@
 import { pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { listAll, normalizeBase, smokeFetch, USER_AGENT } from "./smoke-hosted.js";
+import { listAll, MAX_LIST_PAGES, normalizeBase, smokeFetch, USER_AGENT } from "./smoke-hosted.js";
 import { planYouTubeVideoPublish } from "./youtube-video-publish.js";
 
 export const LIVE_ENV = "BLOWHORN_YOUTUBE_LIVE";
@@ -50,17 +50,46 @@ export function liveInputs(env = process.env, argv = process.argv.slice(2)) {
   return { optedIn: env[LIVE_ENV] === "1", tokenName, token: tokenName ? env[tokenName] : undefined, base, organizationId };
 }
 
-/** Reads every page of one list tool. */
-async function readAll(client, name, args, key) {
-  const pages = [];
-  const items = await listAll(async (cursor) => {
-    const result = await client.callTool({ name, arguments: cursor === undefined ? args : { ...args, cursor } });
-    if (result.isError) throw new Error(`tools/call ${name} returned an error result`);
-    const page = payload(result);
-    pages.push(page);
-    return page;
-  }, key);
-  return { ...pages[0], [key]: items };
+/** Page size asked of page-paged lists; a server may answer fewer per page. */
+export const PAGE_SIZE = 50;
+
+/**
+ * Reads every page of one list tool. Follows nextCursor while the answer
+ * carries one; otherwise, when the answer is page-paged (page, pageSize,
+ * totalCount, as getProfileConnectionMappings answers), reads the next page
+ * until every item totalCount counts is read. Throws when a page has no key
+ * array, a cursor repeats, a page makes no progress, or there are more than
+ * MAX_LIST_PAGES pages.
+ */
+export async function readAll(client, name, args, key) {
+  const items = [];
+  const cursors = new Set();
+  let first;
+  let cursor;
+  let page = 0;
+  for (let n = 0; n < MAX_LIST_PAGES; n++) {
+    const sent = { ...args, ...(cursor !== undefined ? { cursor } : {}), ...(page > 0 ? { page, pageSize: PAGE_SIZE } : {}) };
+    const result = await client.callTool({ name, arguments: sent });
+    if (result.isError) throw new Error("tools/call " + name + " returned an error result");
+    const answer = payload(result);
+    if (!Array.isArray(answer?.[key])) throw new Error("tools/call " + name + ": a page has no " + key + " array");
+    first ??= answer;
+    const before = items.length;
+    items.push(...answer[key]);
+    const next = answer.nextCursor;
+    if (next !== undefined && next !== null && next !== "") {
+      if (cursors.has(next)) throw new Error("tools/call " + name + ": nextCursor repeats");
+      cursors.add(next);
+      cursor = next;
+      continue;
+    }
+    cursor = undefined;
+    const pagePaged = Number.isInteger(answer.page) && Number.isInteger(answer.totalCount);
+    if (!pagePaged || items.length >= answer.totalCount) return { ...first, [key]: items };
+    if (items.length === before) throw new Error("tools/call " + name + ": page " + answer.page + " added no " + key + " before totalCount " + answer.totalCount);
+    page = answer.page + 1;
+  }
+  throw new Error("tools/call " + name + ": more than " + MAX_LIST_PAGES + " pages");
 }
 
 export async function readFlowInputs(client, organizationId) {
@@ -90,7 +119,7 @@ export async function main(env = process.env, argv = process.argv.slice(2), log 
   });
   try {
     await client.connect(transport);
-    const tools = (await client.listTools()).tools.map((t) => t.name);
+    const tools = (await listAll((params) => client.listTools(params), "tools")).map((t) => t.name);
     const needed = ["getConnections", "getProfileConnectionMappings", "getProfiles", "getMediaAssetQuota", "createMediaAsset", "completeMediaAsset", "insertContentItem", "createSchedule", "getContentItem"];
     const missing = needed.filter((n) => !tools.includes(n));
     if (missing.length) {

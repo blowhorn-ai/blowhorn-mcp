@@ -20,7 +20,7 @@ import {
   toolSchemaProblems,
   youtubeVideoIdFromPromotionLink,
 } from "../scripts/youtube-video-publish.js";
-import { LIVE_ENV, liveInputs } from "../scripts/youtube-video-publish-live.js";
+import { LIVE_ENV, liveInputs, readAll } from "../scripts/youtube-video-publish-live.js";
 
 const LIVE = fileURLToPath(new URL("../scripts/youtube-video-publish-live.js", import.meta.url));
 const runLive = async (env) => {
@@ -260,4 +260,33 @@ test("the live preflight prefers the write token and reads the organization from
   assert.strictEqual(input.organizationId, "org-1");
   assert.strictEqual(input.base, "https://mcp.blowhorn.ai");
   assert.strictEqual(liveInputs({}, ["--base", "https://mcp-staging.blowhorn.ai/"]).base, "https://mcp-staging.blowhorn.ai");
+});
+
+test("the live preflight reads every page of a page-paged list and of a cursor-paged list", async () => {
+  const mappings = Array.from({ length: 120 }, (_, i) => ({ id: "m-" + i, profileId: "p-" + i, connectionId: "c-" + i }));
+  const asked = [];
+  const paged = {
+    callTool: async ({ arguments: args }) => {
+      asked.push(args);
+      const page = args.page ?? 0;
+      const size = args.pageSize ?? 50;
+      return { structuredContent: { mappings: mappings.slice(page * size, (page + 1) * size), page, pageSize: size, totalCount: mappings.length } };
+    },
+  };
+  const all = await readAll(paged, "getProfileConnectionMappings", {}, "mappings");
+  assert.strictEqual(all.mappings.length, 120);
+  assert.deepStrictEqual(asked.map((a) => a.page ?? 0), [0, 1, 2]);
+
+  const profiles = Array.from({ length: 3 }, (_, i) => ({ id: "p-" + i, name: "Profile " + i }));
+  const cursored = {
+    callTool: async ({ arguments: args }) => {
+      const start = args.cursor ? Number(args.cursor) : 0;
+      const next = start + 1 < profiles.length ? String(start + 1) : null;
+      return { content: [{ type: "text", text: JSON.stringify({ profiles: [profiles[start]], nextCursor: next }) }] };
+    },
+  };
+  assert.deepStrictEqual((await readAll(cursored, "getProfiles", {}, "profiles")).profiles, profiles);
+
+  const stuck = { callTool: async () => ({ structuredContent: { mappings: [], page: 0, pageSize: 50, totalCount: 5 } }) };
+  await assert.rejects(readAll(stuck, "getProfileConnectionMappings", {}, "mappings"), /added no mappings/);
 });
