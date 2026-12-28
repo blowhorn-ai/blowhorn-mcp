@@ -45,7 +45,7 @@ At Blowhorn Cloud 1.0.429 and later the hosted server lists 47 tools. 37 read: `
 The content writes save content, which goes out on the person's own schedule
 from the Blowhorn desktop app (or waits for a person's approval, where the
 organization's plan includes approval), the schedule writes create, change,
-pause or stop scheduled work that the desktop app runs, and the media writes
+pause or stop scheduled work that Blowhorn runs, and the media writes
 upload an image or video. No tool publishes directly, and no tool approves
 or denies an approval request. The content edits require
 `expectedFingerprint`. Confirm every write with the person first; the

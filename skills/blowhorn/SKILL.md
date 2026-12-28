@@ -31,9 +31,9 @@ The hosted server lists 47 tools: 37 read and ten write.
 | `completeMediaAsset` | Write | `content:write` | Yes | Checks the uploaded file and makes the asset `ready`. |
 | `listRequests` | Read | `approvals:read` | Yes | Lists approval requests, pending and decided; no tool approves or denies one. |
 | `getRequest` | Read | `approvals:read` | Yes | Reads one approval request and, once decided, who decided it, when and why. |
-| `listSchedules` | Read | `schedule:read` | No | Lists schedules: actions a Blowhorn desktop app of the organization runs when they are due. |
+| `listSchedules` | Read | `schedule:read` | No | Lists schedules: work Blowhorn runs for the organization when it is due. |
 | `getScheduleById` | Read | `schedule:read` | No | Reads one schedule, with the outcome of its last run. |
-| `createSchedule` | Write | `schedule:write` | No | Creates a one-time or recurring schedule, or a dry run, that a Blowhorn desktop app of the organization runs when due. |
+| `createSchedule` | Write | `schedule:write` | No | Creates a one-time or recurring schedule, or a dry run, that Blowhorn runs for the organization when due. |
 | `updateSchedule` | Sensitive write | `schedule:write` | No | Changes, pauses, cancels or re-runs a schedule; needs `expectedUpdatedAt`. |
 | `getOrgSchedulePause` | Read | `schedule:read` | No | Shows whether all of the organization's scheduled work is paused, and why. |
 | `getOrgScheduleStop` | Read | `schedule:read` | No | Shows whether all of the organization's scheduled work is stopped, and why. |
@@ -125,8 +125,7 @@ say so, and never call a tool the list does not show.
 - **Connection and desktop app.** Connections are the platform accounts and
   services the organization linked (`getConnections`).
   `getDesktopConnectionsOfOrganization` lists the computers running the
-  Blowhorn desktop app and whether each is online; nothing scheduled runs
-  without one. `getPlatformSessions` shows each linked account's connection
+  Blowhorn desktop app and whether each is online. `getPlatformSessions` shows each linked account's connection
   status.
 
 When the client offers MCP resources and prompts, `cloud://account/context`
@@ -157,7 +156,7 @@ the first workflow below and `weekly-results` the results one.
 
 **Schedule work.**
 
-1. Check a desktop app is online (`getDesktopConnectionsOfOrganization`)
+1. Check the connections are online (`getDesktopConnectionsOfOrganization`)
    and that the organization is not paused or stopped.
 2. Propose the schedule (action, profile, platform, time or recurrence) and
    get the person's yes. Offer a `dryRun` first for anything new.
