@@ -269,13 +269,29 @@ test("the live preflight reads every page of a page-paged list and of a cursor-p
     callTool: async ({ arguments: args }) => {
       asked.push(args);
       const page = args.page ?? 0;
-      const size = args.pageSize ?? 50;
+      const size = args.pageSize ?? 10; // the server default when no pageSize is sent, as getConnections declares
       return { structuredContent: { mappings: mappings.slice(page * size, (page + 1) * size), page, pageSize: size, totalCount: mappings.length } };
     },
   };
   const all = await readAll(paged, "getProfileConnectionMappings", {}, "mappings");
   assert.strictEqual(all.mappings.length, 120);
   assert.deepStrictEqual(asked.map((a) => a.page ?? 0), [0, 1, 2]);
+  assert.ok(asked.every((a) => a.pageSize === 50), "every page, page 0 included, asks for the same pageSize");
+  assert.deepStrictEqual(all.mappings.map((m) => m.id), mappings.map((m) => m.id), "every row is read exactly once, in order");
+
+  // A server that caps pageSize below what was asked: later pages follow the size it reported.
+  const cappedAsked = [];
+  const capped = {
+    callTool: async ({ arguments: args }) => {
+      cappedAsked.push(args);
+      const page = args.page ?? 0;
+      const size = Math.min(args.pageSize ?? 10, 25);
+      return { structuredContent: { mappings: mappings.slice(page * size, (page + 1) * size), page, pageSize: size, totalCount: mappings.length } };
+    },
+  };
+  const cappedAll = await readAll(capped, "getProfileConnectionMappings", {}, "mappings");
+  assert.deepStrictEqual(cappedAll.mappings.map((m) => m.id), mappings.map((m) => m.id));
+  assert.strictEqual(cappedAsked.length, 5);
 
   const profiles = Array.from({ length: 3 }, (_, i) => ({ id: "p-" + i, name: "Profile " + i }));
   const cursored = {

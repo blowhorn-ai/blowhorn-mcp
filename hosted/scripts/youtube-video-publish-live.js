@@ -52,6 +52,8 @@ export function liveInputs(env = process.env, argv = process.argv.slice(2)) {
 
 /** Page size asked of page-paged lists; a server may answer fewer per page. */
 export const PAGE_SIZE = 50;
+/** The list tools the preflight reads that page by page/pageSize (getConnections also takes a cursor, which it follows first). */
+export const PAGE_PAGED_TOOLS = new Set(["getConnections", "getProfileConnectionMappings", "getProfiles"]);
 
 /**
  * Reads every page of one list tool. Follows nextCursor while the answer
@@ -67,8 +69,11 @@ export async function readAll(client, name, args, key) {
   let first;
   let cursor;
   let page = 0;
+  // Page-paged tools get the same pageSize on every page, page 0 included, so pages line up whatever the server default is.
+  const pagePagedTool = PAGE_PAGED_TOOLS.has(name);
+  let pageSize = PAGE_SIZE;
   for (let n = 0; n < MAX_LIST_PAGES; n++) {
-    const sent = { ...args, ...(cursor !== undefined ? { cursor } : {}), ...(page > 0 ? { page, pageSize: PAGE_SIZE } : {}) };
+    const sent = { ...args, ...(cursor !== undefined ? { cursor } : {}), ...(pagePagedTool ? { page, pageSize } : {}) };
     const result = await client.callTool({ name, arguments: sent });
     if (result.isError) throw new Error("tools/call " + name + " returned an error result");
     const answer = payload(result);
@@ -87,6 +92,7 @@ export async function readAll(client, name, args, key) {
     const pagePaged = Number.isInteger(answer.page) && Number.isInteger(answer.totalCount);
     if (!pagePaged || items.length >= answer.totalCount) return { ...first, [key]: items };
     if (items.length === before) throw new Error("tools/call " + name + ": page " + answer.page + " added no " + key + " before totalCount " + answer.totalCount);
+    if (Number.isInteger(answer.pageSize) && answer.pageSize > 0) pageSize = answer.pageSize;
     page = answer.page + 1;
   }
   throw new Error("tools/call " + name + ": more than " + MAX_LIST_PAGES + " pages");
