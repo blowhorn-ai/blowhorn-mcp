@@ -12,7 +12,8 @@
   "scripts": {
     "check-drift": "node scripts/check-drift.js",
     "smoke:hosted": "node scripts/smoke-hosted.js",
-    "test": "node --import ./test/support/register.js --test test/*.test.js"
+    "test": "node --import ./test/support/register.js --test test/*.test.js",
+    "youtube:preflight": "node scripts/youtube-video-publish-live.js"
   },
   "devDependencies": {
     "@cfworker/json-schema": "4.1.9",
