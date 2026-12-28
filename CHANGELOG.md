@@ -6,9 +6,11 @@ launcher's, which every listing file follows.
 ## Unreleased
 
 - Claude plugin: drop the unrecognized `privacyPolicyUrl` field from the
-  generated plugin manifest, and describe the plugin as calling only the
-  hosted MCP API at https://mcp.blowhorn.ai for drafting, queuing,
-  scheduling, approvals, analytics, and connection and profile status.
+  generated plugin manifest, and describe every Blowhorn tool call as going
+  to the hosted MCP API at https://mcp.blowhorn.ai, including starting a
+  media upload, with file bytes going only to the one-file upload URL that
+  `createMediaAsset` returns. The generated tool summaries describe
+  connection and profile status, and schedules as work Blowhorn runs.
 
 - Hosted tool contract: add the `run-summary` floor (production 1.0.429) with
   `getRunSummary` and `listRunKinds`, the two reads production Blowhorn Cloud
