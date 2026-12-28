@@ -85,7 +85,7 @@ test("Claude Code plugin: both .mcp.json files connect to the hosted server", ()
 
 test("Claude Code plugin: the manifest names no icon, the folder carries byte copies, and the old root manifest is gone", () => {
   assert.strictEqual(read(CLAUDE_PLUGIN).icon, undefined);
-  assert.strictEqual(read(CLAUDE_PLUGIN).privacyPolicyUrl, LISTING.urls.privacy);
+  assert.strictEqual(read(CLAUDE_PLUGIN).privacyPolicyUrl, undefined);
   assert.ok(!fs.existsSync(path.join(OUT, ".claude-plugin", "plugin.json")));
   assert.deepStrictEqual(fs.readFileSync(path.join(OUT, "plugins/claude/.claude-plugin/icon.png")), fs.readFileSync(path.join(ROOT, LISTING.logo.png)));
   assert.deepStrictEqual(fs.readFileSync(path.join(OUT, "plugins/claude/LICENSE")), fs.readFileSync(path.join(ROOT, "LICENSE")));

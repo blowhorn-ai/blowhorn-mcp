@@ -344,8 +344,8 @@ and who can change the plan. No tool approves, denies or publishes.
 | `getProfilesOfWorkspace` | Read | `profiles:read` | No | Lists the publishing profiles assigned to one workspace. |
 | `getConnections` | Read | `connections:read` | No | Lists connected profiles: `connections`, `totalCount` and `statusSummary`. |
 | `getDesktopConnectionsOfOrganization` | Read | `connections:read` | No | Lists the computers that run the organization's Blowhorn desktop app, and whether each is online. |
-| `getPlatformSessions` | Read | `connections:read` | No | Shows where each social account is signed in. |
-| `getChromeProfileMappings` | Read | `connections:read` | No | Shows which Chrome profiles each computer uses for each app profile. |
+| `getPlatformSessions` | Read | `connections:read` | No | Shows the connection status of each linked social account. |
+| `getChromeProfileMappings` | Read | `connections:read` | No | Shows which local profile each computer uses for each publishing profile. |
 | `getUser` | Read | `account:read` | No | Reads the signed-in person and the organizations and roles they have. |
 | `getOrgs` | Read | `account:read` | No | Lists the organizations the caller belongs to; pass one `id` as `organizationId`. |
 | `getFeaturesByOrganization` | Read | `account:read` | No | Lists the features the organization's plan includes. |

@@ -6,6 +6,7 @@ Blowhorn is social media and marketing management that grows replies, comments a
 
 - Claude connects to the hosted server over HTTP and you sign in with your Blowhorn account through OAuth in the client. There are no keys to copy and nothing to paste.
 - The plugin runs no local code, installs nothing on your computer and reads no local credentials.
+- Claude uses only the hosted MCP API at https://mcp.blowhorn.ai for drafting, queuing, scheduling, approvals, analytics, and connection and profile status.
 - It ships one skill that tells Claude how to use the Blowhorn tools well, and one MCP server entry that points at the hosted URL.
 
 ## Install

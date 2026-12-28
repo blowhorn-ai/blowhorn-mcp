@@ -72,8 +72,9 @@ function outputs(listing, pkg) {
 
     // Claude Code plugin, in its own self-contained folder (see copies()).
     // The plugin directory takes the icon from .claude-plugin/icon.png, a
-    // square PNG of 512 to 2048 px, so the manifest names none; Claude Code
-    // ignores privacyPolicyUrl, the directory reads it.
+    // square PNG of 512 to 2048 px, so the manifest names none. The manifest
+    // names no privacyPolicyUrl: that field is not in the plugin manifest
+    // schema, and the privacy policy stays linked from the plugin README.
     [`${PLUGIN_DIR}/.claude-plugin/plugin.json`]: {
       $schema: "https://json.schemastore.org/claude-code-plugin-manifest.json",
       name: listing.slug,
@@ -84,7 +85,6 @@ function outputs(listing, pkg) {
       repository,
       license,
       keywords: listing.keywords,
-      privacyPolicyUrl: listing.urls.privacy,
     },
     // Claude Code expands ${VAR} environment variables in a plugin's .mcp.json.
     [`${PLUGIN_DIR}/.mcp.json`]: claudeMcp,

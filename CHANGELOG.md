@@ -5,6 +5,11 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Claude plugin: drop the unrecognized `privacyPolicyUrl` field from the
+  generated plugin manifest, and describe the plugin as calling only the
+  hosted MCP API at https://mcp.blowhorn.ai for drafting, queuing,
+  scheduling, approvals, analytics, and connection and profile status.
+
 - Hosted tool contract: add the `run-summary` floor (production 1.0.429) with
   `getRunSummary` and `listRunKinds`, the two reads production Blowhorn Cloud
   has listed since 1.0.429. The scheduled hosted smoke had failed
