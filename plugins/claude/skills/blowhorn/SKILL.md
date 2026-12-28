@@ -125,7 +125,8 @@ say so, and never call a tool the list does not show.
 - **Connection and desktop app.** Connections are the platform accounts and
   services the organization linked (`getConnections`).
   `getDesktopConnectionsOfOrganization` lists the computers running the
-  Blowhorn desktop app and whether each is online. `getPlatformSessions` shows each linked account's connection
+  Blowhorn desktop app and whether each is online; scheduled work needs one of
+  those computers online. `getPlatformSessions` shows each linked account's connection
   status.
 
 When the client offers MCP resources and prompts, `cloud://account/context`
@@ -156,7 +157,8 @@ the first workflow below and `weekly-results` the results one.
 
 **Schedule work.**
 
-1. Check the connections are online (`getDesktopConnectionsOfOrganization`)
+1. Check at least one of the organization's computers running Blowhorn is
+   online (`getDesktopConnectionsOfOrganization`)
    and that the organization is not paused or stopped.
 2. Propose the schedule (action, profile, platform, time or recurrence) and
    get the person's yes. Offer a `dryRun` first for anything new.
