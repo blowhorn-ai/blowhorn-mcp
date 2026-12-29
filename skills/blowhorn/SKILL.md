@@ -64,7 +64,31 @@ The hosted server lists 47 tools: 37 read and ten write.
 | `getOrgs` | Read | `account:read` | No | Lists the organizations the caller belongs to; pass one `id` as `organizationId`. |
 | `getFeaturesByOrganization` | Read | `account:read` | No | Lists the features the organization's plan includes. |
 | `getEntitlementSummary` | Read | `account:read` | No | Shows what the organization's plan allows and how much is in use, including whether AI app writes wait for approval and the daily cap on them. |
+
+Arriving with the next Blowhorn Cloud release (1.0.433), not available before it:
+
+| Tool | Access | Scope | Plan-gated | What it does |
+|------|--------|-------|------------|--------------|
+| `listMetricSubjects` | Read | `analytics:read` | Yes | Returns the profiles and pages whose figures the organization keeps, ordered by `platform`, `kind` and `externalRef`. |
+| `listMetricDefinitions` | Read | `analytics:read` | No | Returns the figures each platform can report, ordered by `platform`, `subjectKind`, `scope` and `key`: the key, its unit and its `kind`, which says how it combines over time (`flow` adds across days, `stock` is a level, `cumulative` is a running total, `window` is a period as the platform measured it and never adds). |
+| `listActivities` | Read | `analytics:read` | Yes | Returns the organization's posts, videos, submissions, comments and releases with their latest figures, newest first by `publishedAt`, or highest first by one figure when `rankBy` names it (which requires `since`). |
+| `listMetricRollups` | Read | `analytics:read` | Yes | Returns stored figures per subject for one `grain` (`week`, `month`, `quarter`, `year` or `window`), ordered by `subjectId`, `periodStart`, `origin` and `windowDays`. |
+| `listMetricTotals` | Read | `analytics:read` | Yes | Returns one row per period for one `grain` (`week`, `month`, `quarter` or `year`), summed across the organization's subjects from their stored `computed` rollups, oldest period first. |
 <!-- END GENERATED hosted-tools:skill -->
+
+**History reads.** `listMetricSubjects`, `listMetricDefinitions`,
+`listActivities`, `listMetricRollups` and `listMetricTotals` read the figures
+Blowhorn keeps over time, all under `analytics:read` (so a token that holds it
+reads history without any write scope). Start with `listMetricSubjects` for the
+`subjectId` the others take, and `listMetricDefinitions` for what each figure
+means and whether it adds over time. A plan keeps a window of history in view:
+the answer of every read that is windowed carries `historyWindow` (`days`,
+`earliestShown`, `earliestKept`, `narrowed`, `followersAtStart`), and no row
+dated before `earliestShown` is returned. When `narrowed` is true, say that
+older history is kept and what upgrading the plan would show. The gateway
+forwards the answer as Cloud sent it and computes and stores nothing. These
+five arrive with the Blowhorn Cloud release after 1.0.432 (1.0.433), so use
+them only once the client's `tools/list` shows them.
 
 **Access.** Read changes nothing. Write changes the organization's queue,
 schedules or uploads. Sensitive write can end or withdraw something a person

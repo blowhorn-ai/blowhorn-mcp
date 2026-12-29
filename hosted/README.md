@@ -450,6 +450,7 @@ from the newest:
 | profiles-approvals | 1.0.416 | 37 | `getMentionAliases`, `listRequests`, `getRequest`, `getProfiles`, `getProfileById`, `getProfileConnections`, `getProfileConnectionMappings`, `getWorkspaces`, `getWorkspaceById`, `getProfilesOfWorkspace`, `getDesktopConnectionsOfOrganization`, `getUser`, `getOrgs` and `getFeaturesByOrganization` |
 | results | 1.0.418 | 45 | `getActivityResult`, `listActivityMetrics`, `listContentMetrics`, `listFollowerMetrics`, `listFollowerHistory`, `listFollowerDemographics`, `listRuns` and `getEntitlementSummary` |
 | run-summary | 1.0.429 | 47 | `getRunSummary` and `listRunKinds` |
+| history-reads | 1.0.433 (the next release; not live yet) | 52 | `listMetricSubjects`, `listMetricDefinitions`, `listActivities`, `listMetricRollups` and `listMetricTotals` |
 <!-- END GENERATED hosted-tools:floors -->
 
 The smoke derives each write's scope from the contract, so a write tool with
@@ -460,6 +461,20 @@ and counts in `README.md`, `llms-install.md`, `skills/blowhorn/SKILL.md` and
 this table are generated from the contract by `make generate` (the root
 `scripts/tools-docs.js`), and `make check` fails when they drift or when the
 hand-written copy around them states a tool count.
+
+**The history reads.** The `history-reads` floor adds `listMetricSubjects`,
+`listMetricDefinitions`, `listActivities`, `listMetricRollups` and
+`listMetricTotals`, all `analytics:read` reads that Cloud's catalog marks
+read-only (layer5io/meshery-cloud#6874, merged to master; production 1.0.432
+does not list them, so the floor is `released: false` at 1.0.433, the next
+patch). Their entries were taken from Cloud's generated
+`server/mcp/catalog.json` (scope from the catalog, plan gate from the Plan
+gate column of `docs/reference/hosted-mcp-oauth.md`, summary the first
+sentence of the catalog description), not typed. A windowed read answers
+`historyWindow` beside its rows; the Worker is a transport and forwards it
+byte for byte, which `test/proxy.test.js` holds for a narrowed `listMetricRollups`
+answer. When production reaches 1.0.433 the production smoke fails
+`*-floor-released` until `released` is dropped from that floor.
 
 **When Cloud serves a new tool**: add its operation (name, access, scope,
 `sensitive`, `planGated`, summary, `served: true`) from Cloud's
@@ -718,7 +733,7 @@ which resolves `cloudflare:workers` to the DurableObject stub in
 | `test/worker.test.js` | Routes and methods (`/` answering exactly as `/mcp`, and every other path a `404`), the Origin policy, the preflight, both public metadata documents, each path's challenge (a Cloud `401` and a `403` `insufficient_scope` step-up rewritten to the path used; a `403` without a Bearer challenge untouched), the `CLOUD_API_BASE` guard |
 | `test/metadata.test.js`, `test/deployments.test.js` | Each metadata document's `resource` and each challenge's `resource_metadata` per path, production and staging; the known pairs, the protected resource schema, `deployment()` and `scripts/check-deployment.js` |
 | `test/openai-challenge.test.js` | The OpenAI apps challenge: the secret as `text/plain`, `404` when unset or blank, `HEAD` with no body, `405` on `POST`, no Cloud call |
-| `test/proxy.test.js` | Cloud's challenge and metadata relayed verbatim, header filtering both ways, body fidelity, redirects, streaming, size bounds, 502 and 504 |
+| `test/proxy.test.js` | Cloud's challenge and metadata relayed verbatim, header filtering both ways, body fidelity (a narrowed history read answered as Cloud's exact bytes), redirects, streaming, size bounds, 502 and 504 |
 | `test/oauth-contract.test.js` | The official MCP SDK OAuth client through the Worker, at `/mcp` and at the root: 401, discovery, registration, code with S256 and the `resource` of the URL opened, token, `tools/list`, `tools/call`; a token for one path's resource refused on the other |
 | `test/ratelimit.test.js` | Both Durable Object limits, their config and README tables, the fail-closed paths; `tools/call` and `resources/read` spending one caller budget (single, cased any way, or hidden behind a second `method` key; a batch carrying either refused uncounted); the list methods and `prompts/get` free |
 | `test/errors.test.js`, `test/vendor.test.js` | The error registry with its tombstones, and the vendored schema pin |
@@ -726,7 +741,7 @@ which resolves `cloudflare:workers` to the DurableObject stub in
 | `test/require-node.test.js` | The deploy's Node check |
 | `test/connections-summary.test.js` | The `getConnections` page contract run against fixture pages: an unfiltered and a filtered summary sum to `totalCount`, the empty match (the blowhorn-mcp#70 shape, `totalCount` 0 with a positive summary) is rejected and zeros or no summary accepted, a partial page still sums to `totalCount`, status and type filters follow the same rule |
 | `test/landing.test.js` | What counts as a browser navigation, that the inlined logo is `assets/blowhorn-logo.svg`, and the page's escaping |
-| `test/smoke-hosted.test.js` | The logic of `scripts/smoke-hosted.js` against a local mock server: both metadata documents' schema and `resource`, the 401 challenge and the browser landing page on `/` and `/mcp`, the root sign-in and its catalog checks, registration `201`, skip and exit 0 without tokens, exit 1 on a failed check, the test account's PKCE sign-in (skip without it, skip at `/verification` or a page that needs a browser, the code exchanged and the SDK checks run), the exact tool list at each floor (read to its last page), tool titles and annotations, resources and prompts (feature detected: a Cloud without them a named skip, a served one that is wrong a failure), the scopes registered, requested and consented to (read scopes advertised, not advertised, or absent; consent for another set refused), a read refused for a requested or unadvertised scope failing, the write-scope refusals, the media quota, the `getConnections` summary checks (a correct page passes, the blowhorn-mcp#70 shape is a named skip, an unfiltered mismatch fails), the no-Drive create and the optional upload, no secret in the output |
+| `test/smoke-hosted.test.js` | The logic of `scripts/smoke-hosted.js` against a local mock server: both metadata documents' schema and `resource`, the 401 challenge and the browser landing page on `/` and `/mcp`, the root sign-in and its catalog checks, registration `201`, skip and exit 0 without tokens, exit 1 on a failed check, the test account's PKCE sign-in (skip without it, skip at `/verification` or a page that needs a browser, the code exchanged and the SDK checks run), the exact tool list at each floor (read to its last page) and the five history reads at the `history-reads` floor, tool titles and annotations, resources and prompts (feature detected: a Cloud without them a named skip, a served one that is wrong a failure), the scopes registered, requested and consented to (read scopes advertised, not advertised, or absent; consent for another set refused), a read refused for a requested or unadvertised scope failing, the write-scope refusals, the media quota, the `getConnections` summary checks (a correct page passes, the blowhorn-mcp#70 shape is a named skip, an unfiltered mismatch fails), the no-Drive create and the optional upload, no secret in the output |
 | `scripts/smoke-hosted.js` | **Opt-in live smoke against the deployed origin**, not a fake-upstream contract test and not run by `make hosted-check` or CI. See [Post-release smoke](#post-release-smoke) |
 
 **`test/oauth-contract.test.js` is a fake-upstream contract test.** Its Cloud is
