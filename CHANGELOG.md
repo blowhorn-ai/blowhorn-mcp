@@ -10,8 +10,9 @@ launcher's, which every listing file follows.
   history reads Cloud now serves under `analytics:read`: `listMetricSubjects`,
   `listMetricDefinitions`, `listActivities`, `listMetricRollups` and
   `listMetricTotals`. Their entries come from Cloud's generated tool catalog.
-  The gateway stays a forwarder: a test holds a narrowed answer's
-  `historyWindow` to pass through unchanged. The generated docs and the skill
+  The gateway stays a forwarder: a proxy test holds a narrowed
+  `listMetricRollups` answer, with its `historyWindow`, to come back as
+  Cloud's exact bytes. The generated docs and the skill
   say so, and list 52 tools from that release.
 
 ## 1.5.2

@@ -301,6 +301,19 @@ test("Cloud's answer headers are filtered: Set-Cookie, Location and Access-Contr
   assert.deepStrictEqual(RESPONSE_HEADERS.filter((h) => /^(set-cookie|location|access-control)/i.test(h)), []);
 });
 
+test("a 200 tools/call answer comes back as Cloud's exact bytes, so a narrowed history read keeps its historyWindow", async (t) => {
+  // A Free-style 30-day window that hid kept history, as listMetricRollups answers it (Cloud's catalog output schema).
+  const historyWindow = { days: 30, earliestShown: "2026-11-29", earliestKept: "2025-01-04", narrowed: true, followersAtStart: 1840 };
+  const answer = JSON.stringify({ jsonrpc: "2.0", id: 7, result: { content: [{ type: "text", text: "{}" }], structuredContent: { rows: [], nextCursor: null, historyWindow } } });
+  mockFetch(t, () => new Response(answer, { status: 200, headers: { "Content-Type": "application/json" } }));
+  const call = { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name: "listMetricRollups", arguments: { organizationId: "6f1c0d9e-6a53-4c9e-9a63-1d2f0b7a1c01", grain: "month", since: "2026-11-01T00:00:00Z" } } };
+  const res = await worker.fetch(post(call, auth), ENV, {});
+  assert.strictEqual(res.status, 200);
+  const text = await res.text();
+  assert.strictEqual(text, answer);
+  assert.deepStrictEqual(JSON.parse(text).result.structuredContent.historyWindow, historyWindow);
+});
+
 test("Cloud's status, Retry-After and body for a 429, 500 or 503 come back unchanged", async (t) => {
   for (const [status, headers, body] of [
     [429, { "Retry-After": "7" }, '{"error":"slow down"}'],

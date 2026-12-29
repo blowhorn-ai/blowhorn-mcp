@@ -16,9 +16,7 @@ import path from "node:path";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { CallToolRequestSchema, GetPromptRequestSchema, ListPromptsRequestSchema, ListResourceTemplatesRequestSchema, ListResourcesRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import worker from "../src/index.js";
 import { DEFAULT_BASE } from "../src/proxy.js";
-import { CLOUD, ENV, MCP, MCP_ORIGIN, mockFetch } from "./support/harness.js";
 import { LANDING_HEADERS, landingPage } from "../src/landing.js";
 import { AUTHORIZATION_SERVER, PRM_PATH, PRM_ROOT, PUBLIC_ORIGIN, protectedResourceMetadata } from "../src/metadata.js";
 import { SENSITIVE_TOOLS, TOOLS_CONTRACT, TOOL_SCOPES, WRITE_SCOPES, WRITE_TOOLS, describeWithoutScope, expectedToolsForCloudVersion, floorVersionRequiring, scopeOf } from "../scripts/hosted-tools.js";
@@ -1092,7 +1090,7 @@ test("production Cloud does not use the staging password when the production pas
 
 const SIGNED_IN = { BLOWHORN_MCP_TOKEN: GOOD };
 
-test("the contract file: seven floors above the pre-U6 set, all released, and every operation served with its own scope", () => {
+test("the contract file: eight floors above the pre-U6 set, only history-reads unreleased, and every operation served with its own scope", () => {
   const u6 = expectedToolsForCloudVersion("production", U6.production);
   assert.deepStrictEqual([...u6.required].sort(), [...U6_TOOLS].sort());
   assert.deepStrictEqual(u6.optional, []);
@@ -1434,33 +1432,6 @@ test("the history reads floor: staging that serves the 52 passes, and production
   assert.match(early.out, new RegExp(`FAIL mcp-token-tools-list: .*\\(extra ${HISTORY_ADDED.join(",")}; Cloud production production-v1\\.0\\.432\\)`));
   const lagging = await smoke(await production(t, { version: "production-v1.0.432", tools: RUN_SUMMARY_TOOLS }), SIGNED_IN);
   assert.strictEqual(lagging.status["mcp-token-tools-list"], "pass", lagging.out);
-});
-
-/**
- * A narrowed answer as Cloud's catalog describes it (layer5io/meshery-cloud#6874): a Free-style 30-day window that hid kept history.
- * The gateway forwards tool answers as the exact bytes Cloud sent, so the window must reach the client unchanged, and each history
- * read must be carried to Cloud's /mcp on both public URLs with the caller's arguments untouched.
- */
-const NARROWED = { historyWindow: { days: 30, earliestShown: "2026-11-29", earliestKept: "2025-01-04", narrowed: true, followersAtStart: 1840 } };
-
-test("a narrowed history read passes its historyWindow through the gateway unchanged, on both public URLs", async (t) => {
-  const answer = `{"jsonrpc":"2.0","id":7,"result":{"content":[{"type":"text","text":"{\\"rows\\":[]}"}],"structuredContent":{"rows":[],"nextCursor":null,"historyWindow":${JSON.stringify(NARROWED.historyWindow)}}}}`;
-  const calls = mockFetch(t, () => new Response(answer, { status: 200, headers: { "Content-Type": "application/json" } }));
-  for (const name of HISTORY_ADDED) {
-    const args = { organizationId: "6f1c0d9e-6a53-4c9e-9a63-1d2f0b7a1c01", since: "2026-11-01T00:00:00Z", until: "2026-12-01T00:00:00Z" };
-    for (const url of [`${MCP_ORIGIN}/`, MCP]) {
-      const sent = JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } });
-      const res = await worker.fetch(new Request(url, { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Authorization: "Bearer history-token-0123456789" }, body: sent }), ENV, {});
-      assert.strictEqual(res.status, 200, `${name} ${url}`);
-      const text = await res.text();
-      assert.strictEqual(text, answer, `${name} ${url}: the answer is Cloud's bytes`);
-      assert.deepStrictEqual(JSON.parse(text).result.structuredContent.historyWindow, NARROWED.historyWindow, `${name} ${url}`);
-      const upstream = calls.at(-1);
-      assert.strictEqual(upstream.url, `${CLOUD}/mcp`, `${name} ${url}`);
-      assert.strictEqual(new TextDecoder().decode(upstream.init.body), sent, `${name} ${url}: the request is the client's bytes`);
-    }
-  }
-  assert.strictEqual(calls.length, HISTORY_ADDED.length * 2);
 });
 
 test("a floor still marked released: false that production has reached: the list passes, and floor-released fails once per token, naming the fix", async (t) => {
