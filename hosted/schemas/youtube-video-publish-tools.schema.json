@@ -1,0 +1,2866 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mcp.blowhorn.ai/schemas/youtube-video-publish-tools.schema.json",
+  "title": "YouTubeVideoPublishTools",
+  "description": "The served input and output schemas of the hosted MCP tools that together post a video to a YouTube connection (blowhorn-mcp#85, shape A of the design plan in #141): resolve the YouTube connection to its profile, upload the video through the media asset tools, queue it with insertContentItem, schedule the post, and read the item back. Copied verbatim from Cloud's server/mcp/catalog.json at production-v1.0.431 (96e45201), which Cloud generates from the x-mcp annotations in meshery/schemas. scripts/youtube-video-publish.js holds every planned call and every recorded answer to these schemas; there is no second copy of a field rule in code.",
+  "source": {
+    "repo": "layer5io/meshery-cloud",
+    "path": "server/mcp/catalog.json",
+    "cloudVersion": "production-v1.0.431",
+    "commit": "96e452017367d0eaa837b539ddd6204976f4eaa6"
+  },
+  "type": "object",
+  "tools": {
+    "getConnections": {
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Opaque position in a cursor-paged list: the `nextCursor` of the previous page, sent back unchanged with the same filters. Omit it for the first page. A cursor is not a page number or an offset, so a row recorded while a client pages is never skipped or read twice. A cursor that the server did not issue, or one sent with different filters, answers 400 (docs/http-api-design.md, cursor paging).",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "filter": {
+            "description": "Filter connections (general filter string)",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "kind": {
+            "description": "Filter by connection kind (e.g., kubernetes, prometheus, grafana)",
+            "items": {
+              "maxLength": 255,
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "default": 100,
+            "description": "Most rows a cursor-paged list returns in one page, 1 to 500; 100 when omitted. A page can hold fewer rows than the limit and still have a `nextCursor`; only a null `nextCursor` ends the list.",
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Filter by connection name (partial match supported)",
+            "maxLength": 255,
+            "type": "string"
+          },
+          "order": {
+            "description": "Sort order",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "orgId": {
+            "description": "Organization ID to scope the request.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "organizationId": {
+            "description": "Organization the call acts in, by ID (a UUID). When present, the server resolves the session organization from it instead of the caller's selected organization, and runs its membership and permission checks there. A caller who is not a live member of the named organization receives the same 404 as an unknown resource. Omitted, a path or query `orgId` the operation takes names the organization when sent; otherwise the caller's selected organization applies when it is not nil; otherwise the server defaults among the caller's live organizations, using the only one when exactly one qualifies. When the call needs an acting organization and several qualify, an operation that declares the OrganizationSelectionRequired response answers 409 `organization_selection_required`. The resolution order is in docs/mcp-operation-contract.md, the organization selector.",
+            "maxLength": 36,
+            "minLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "type": "string"
+          },
+          "page": {
+            "default": 0,
+            "description": "Page number",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pageSize": {
+            "default": 10,
+            "description": "Number of items per page",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "search": {
+            "description": "Search term",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "status": {
+            "description": "Filter by connection status",
+            "items": {
+              "description": "Connection Status Value",
+              "enum": [
+                "discovered",
+                "registered",
+                "connected",
+                "ignored",
+                "maintenance",
+                "disconnected",
+                "deleted",
+                "not found"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": {
+            "description": "Filter by connection type",
+            "items": {
+              "maxLength": 255,
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "getProfileConnectionMappings": {
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "orgId": {
+            "description": "Organization ID used to scope the listing. Defaults to the organization the session resolved to.",
+            "format": "uuid",
+            "maxLength": 36,
+            "type": "string"
+          },
+          "organizationId": {
+            "description": "Organization the call acts in, by ID (a UUID). When present, the server resolves the session organization from it instead of the caller's selected organization, and runs its membership and permission checks there. A caller who is not a live member of the named organization receives the same 404 as an unknown resource. Omitted, a path or query `orgId` the operation takes names the organization when sent; otherwise the caller's selected organization applies when it is not nil; otherwise the server defaults among the caller's live organizations, using the only one when exactly one qualifies. When the call needs an acting organization and several qualify, an operation that declares the OrganizationSelectionRequired response answers 409 `organization_selection_required`. The resolution order is in docs/mcp-operation-contract.md, the organization selector.",
+            "maxLength": 36,
+            "minLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "type": "string"
+          },
+          "page": {
+            "description": "Get responses by page",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pageSize": {
+            "description": "Number of responses to return per page. Canonical camelCase pagination parameter; prefer this over the deprecated all-lowercase `pagesize`.",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "getProfiles": {
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "description": "Opaque position in a cursor-paged list: the `nextCursor` of the previous page, sent back unchanged with the same filters. Omit it for the first page. A cursor is not a page number or an offset, so a row recorded while a client pages is never skipped or read twice. A cursor that the server did not issue, or one sent with different filters, answers 400 (docs/http-api-design.md, cursor paging).",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "limit": {
+            "default": 100,
+            "description": "Most rows a cursor-paged list returns in one page, 1 to 500; 100 when omitted. A page can hold fewer rows than the limit and still have a `nextCursor`; only a null `nextCursor` ends the list.",
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Return only live profiles whose name equals this value, ignoring case.",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "order": {
+            "description": "Get ordered responses",
+            "type": "string"
+          },
+          "orgId": {
+            "description": "Organization ID used to scope the listing. Defaults to the organization the session resolved to.",
+            "format": "uuid",
+            "maxLength": 36,
+            "type": "string"
+          },
+          "organizationId": {
+            "description": "Organization the call acts in, by ID (a UUID). When present, the server resolves the session organization from it instead of the caller's selected organization, and runs its membership and permission checks there. A caller who is not a live member of the named organization receives the same 404 as an unknown resource. Omitted, a path or query `orgId` the operation takes names the organization when sent; otherwise the caller's selected organization applies when it is not nil; otherwise the server defaults among the caller's live organizations, using the only one when exactly one qualifies. When the call needs an acting organization and several qualify, an operation that declares the OrganizationSelectionRequired response answers 409 `organization_selection_required`. The resolution order is in docs/mcp-operation-contract.md, the organization selector.",
+            "maxLength": 36,
+            "minLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "type": "string"
+          },
+          "page": {
+            "description": "Get responses by page",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pageSize": {
+            "description": "Number of responses to return per page. Canonical camelCase pagination parameter; prefer this over the deprecated all-lowercase `pagesize`.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "pagesize": {
+            "description": "Get responses by pagesize. Deprecated alias of pageSize.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "search": {
+            "description": "Get responses that match search param value",
+            "type": "string"
+          },
+          "userId": {
+            "description": "Return only the profile that represents this user.",
+            "format": "uuid",
+            "maxLength": 36,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "getMediaAssetQuota": {
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organizationId": {
+            "description": "Organization the call acts in, by ID (a UUID). When present, the server resolves the session organization from it instead of the caller's selected organization, and runs its membership and permission checks there. A caller who is not a live member of the named organization receives the same 404 as an unknown resource. Omitted, a path or query `orgId` the operation takes names the organization when sent; otherwise the caller's selected organization applies when it is not nil; otherwise the server defaults among the caller's live organizations, using the only one when exactly one qualifies. When the call needs an acting organization and several qualify, an operation that declares the OrganizationSelectionRequired response answers 409 `organization_selection_required`. The resolution order is in docs/mcp-operation-contract.md, the organization selector.",
+            "maxLength": 36,
+            "minLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "createMediaAsset": {
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "backend": {
+            "description": "Where to store the file. Required, with no default: the client picks one of the backends `getMediaAssetQuota` lists in `backends`, and a create naming any other answers `400`.\n",
+            "enum": [
+              "r2",
+              "gdrive"
+            ],
+            "type": "string"
+          },
+          "bytes": {
+            "description": "Size of the file in bytes. Must not exceed the quota's limit for its kind.",
+            "format": "int64",
+            "maximum": 5368709120,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "connectionId": {
+            "description": "The caller's own live Google Drive connection in the session organization. Optional with `backend` `gdrive`: omitted, the server uses the caller's single live Google Drive connection in the session organization (404 when there is none, 400 asking for `connectionId` when there is more than one). Refused with 400 when `backend` is `r2`.\n",
+            "format": "uuid",
+            "type": "string"
+          },
+          "contentItemId": {
+            "description": "The content item (the post, comment or repost) the file is for. With `backend` `gdrive` the file is stored in `Blowhorn/activity/<contentItemId>/` in the person's My Drive, beside the files imported for the same item; omitted, it goes in the provider's Blowhorn folder outside any activity folder. Refused with 400 when `backend` is `r2`, and when it does not name a live content item of the session organization (the check `mediaAssetIds` gets); no folder is made for it.\n",
+            "format": "uuid",
+            "type": "string"
+          },
+          "contentType": {
+            "description": "Media type of the file, from a closed allowlist. The server sniffs the stored bytes on completion and rejects an upload whose real type differs. A provider may accept fewer types than this list (`MediaAssetQuota.contentTypes`).\n",
+            "enum": [
+              "image/png",
+              "image/jpeg",
+              "image/gif",
+              "image/webp",
+              "image/heic",
+              "video/mp4",
+              "video/quicktime",
+              "video/webm"
+            ],
+            "type": "string"
+          },
+          "locationStripped": {
+            "description": "Whether the client removed location metadata (EXIF and XMP GPS, maker notes, device serial numbers) from the file before hashing and uploading it. Recorded as sent.\n",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Display name of the file, typically its original file name.",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "organizationId": {
+            "description": "Organization the call acts in, by ID (a UUID). When present, the server resolves the session organization from it instead of the caller's selected organization, and runs its membership and permission checks there. A caller who is not a live member of the named organization receives the same 404 as an unknown resource. Omitted, a path or query `orgId` the operation takes names the organization when sent; otherwise the caller's selected organization applies when it is not nil; otherwise the server defaults among the caller's live organizations, using the only one when exactly one qualifies. When the call needs an acting organization and several qualify, an operation that declares the OrganizationSelectionRequired response answers 409 `organization_selection_required`. The resolution order is in docs/mcp-operation-contract.md, the organization selector.",
+            "maxLength": 36,
+            "minLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "type": "string"
+          },
+          "retainUntil": {
+            "description": "Time the asset must stay downloadable until, for example a little after the post that uses it is scheduled. Omitted, the organization's default retention applies from completion.\n",
+            "format": "date-time",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Lowercase hex SHA-256 of the exact bytes that will be uploaded.",
+            "maxLength": 64,
+            "minLength": 64,
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "backend",
+          "bytes",
+          "contentType",
+          "locationStripped",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "description": "Answer to `createMediaAsset`: the new `pending` asset and the grant to upload its bytes.",
+        "properties": {
+          "mediaAsset": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "description": "Server-returned media asset: one image or video file an organization\nuploaded, or picked from their Google Drive, so that a content item can\npost it without a link. A content\nitem refers to an asset by its `id`, never by a URL; a short-lived\ndownload URL is minted only when the file is about to be used\n(`getMediaAssetDownload`) and is never stored.\nAn asset is created `pending` with a short-lived upload URL, becomes\n`ready` once `completeMediaAsset` has checked the stored bytes against\nthe declared size, type and SHA-256, or `rejected` when they do not\nmatch. An asset made by `importMediaAsset` from a picked Google Drive\nfile has no upload: it is created `ready`, with its type, size and\nSHA-256 read from the file. A `pending` asset that is never completed, and a `ready` asset\nwhose retention ended, read as `expired` from `expiresAt` on: expiry is\nevaluated when the asset is read, so an asset never reads `pending` or\n`ready` past its `expiresAt`.\nNo field carries a storage credential, a bucket name, an object key or a\nsigned URL. The bytes live in the backend `backend` names, under a\nlocation only the server knows.\n",
+            "properties": {
+              "backend": {
+                "description": "Where the bytes are stored (`r2` or `gdrive`). One of: r2, gdrive.",
+                "type": "string"
+              },
+              "bytes": {
+                "description": "Size of the file in bytes, as declared at create or, for an import, read from the Drive file. `completeMediaAsset` refuses an upload whose stored size differs.\n",
+                "type": "integer"
+              },
+              "completedAt": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Time `completeMediaAsset` accepted the upload, or `importMediaAsset` made the asset. Null until the asset is `ready`, and on a `rejected` asset."
+              },
+              "connectionId": {
+                "description": "ID of the Google Drive connection (`connections.id`) the file was uploaded through, or the one a Picker session picked the file through. Set only when `backend` is `gdrive`; omitted for `r2`, and when that connection was later deleted.\n",
+                "type": "string"
+              },
+              "contentType": {
+                "description": "Media type of the file, from the closed allowlist; checked against the sniffed bytes on completion. One of: image/png, image/jpeg, image/gif, image/webp, image/heic, video/mp4, video/quicktime, video/webm.",
+                "type": "string"
+              },
+              "createdAt": {
+                "description": "Timestamp of media asset creation.",
+                "type": "string"
+              },
+              "createdBy": {
+                "description": "ID of the user whose session created the asset. Derived from the authenticated session, never client-settable. Omitted when that user was later purged.\n",
+                "type": "string"
+              },
+              "createdByClient": {
+                "description": "OAuth client ID of the AI app that created the asset. Server-set from the access token, never client-settable (it is not in `MediaAssetPayload`), and never changed by an update. Empty or omitted on an asset a person created. Provenance only: it takes no part in the member's pending upload limit.\n",
+                "type": "string"
+              },
+              "deletedAt": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Timestamp when the media asset was deleted. A deleted asset is never returned by the API."
+              },
+              "expiresAt": {
+                "description": "Time the asset stops being usable. Always set by the server. While `pending` it is the end of the upload window (`uploadWindowSeconds` of the quota after creation). Once `ready` it is `retainUntil` when the client set one, otherwise `completedAt` plus the organization's `defaultRetentionDays`. Past it the asset reads `expired`, no download is minted, and the stored bytes of an `r2` asset are removed.\n",
+                "type": "string"
+              },
+              "externalId": {
+                "description": "Identifier of the file in the person's own storage: the Google Drive file ID when `backend` is `gdrive`. Server-written once the upload is completed, or at import (`importMediaAsset`), where it names the server's copy of the picked file in the person's My Drive; omitted for `r2`, whose storage location is never on the wire, and while a `gdrive` asset is `pending`.\n",
+                "type": "string"
+              },
+              "id": {
+                "description": "Server-generated media asset ID. Reveals nothing about the file or where it is stored.",
+                "type": "string"
+              },
+              "kind": {
+                "description": "Image or video, derived by the server from `contentType`. One of: image, video.",
+                "type": "string"
+              },
+              "locationStripped": {
+                "description": "Whether the uploading client removed location metadata (EXIF and XMP GPS, plus maker notes and device serial numbers) from the file before uploading it. Declared by the client and recorded as sent; the server does not inspect the bytes for metadata. Always `false` on an imported asset, whose file is copied as it is. `false` records that the bytes may still carry where they were captured, for example a video whose location the client could not remove.\n",
+                "type": "boolean"
+              },
+              "name": {
+                "description": "Display name of the file, typically its original file name. Shown to people only; the type is never inferred from it.\n",
+                "type": "string"
+              },
+              "organizationId": {
+                "description": "Owning organization ID. Derived from the authenticated session, never client-settable.",
+                "type": "string"
+              },
+              "rejectionReason": {
+                "description": "Why the upload was rejected. Set only on a `rejected` asset. One of: missing, size, type, checksum.",
+                "type": "string"
+              },
+              "retainUntil": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Time the client asked the asset to stay downloadable until, from the create or import payload or the last `updateMediaAsset`. Null when the client never asked, in which case the organization's default retention applies once the asset is completed.\n"
+              },
+              "sha256": {
+                "description": "Lowercase hex SHA-256 of the file's bytes as uploaded (after any metadata stripping), as declared at create or, for an import, computed over the bytes the server copied. `completeMediaAsset` refuses an upload whose stored bytes hash differently, and a reader compares the bytes it downloads against it before posting them.\n",
+                "type": "string"
+              },
+              "status": {
+                "description": "Lifecycle of the asset, evaluated when it is read. One of: pending, ready, rejected, expired.",
+                "type": "string"
+              },
+              "updatedAt": {
+                "description": "Timestamp of last media asset modification.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "organizationId",
+              "backend",
+              "kind",
+              "contentType",
+              "bytes",
+              "sha256",
+              "locationStripped",
+              "status",
+              "expiresAt",
+              "createdAt",
+              "updatedAt"
+            ],
+            "title": "Media Asset Schema",
+            "type": "object"
+          },
+          "upload": {
+            "description": "A short-lived grant to move one file's bytes: send one request with `method` to `url` carrying exactly `headers`, before `expiresAt`. The URL is the only credential, it covers this one file, and it must be treated as a secret: never store it, log it or put it in a content item.\n",
+            "properties": {
+              "expiresAt": {
+                "description": "Time the URL stops working.",
+                "type": "string"
+              },
+              "headers": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "const": "[redacted]"
+                        },
+                        {
+                          "type": [
+                            "boolean",
+                            "null"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                "description": "Headers the request must carry, verbatim (for an upload, at least `Content-Type`, and any integrity header the signature binds). Empty when none are needed. Never contains an authorization header.\n",
+                "type": "object"
+              },
+              "method": {
+                "description": "HTTP method to use. `PUT` for an upload, `GET` for a download. One of: PUT, GET.",
+                "type": "string"
+              },
+              "url": {
+                "description": "Absolute HTTPS URL to send the request to.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "method",
+              "url",
+              "headers",
+              "expiresAt"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "mediaAsset",
+          "upload"
+        ],
+        "type": "object"
+      }
+    },
+    "completeMediaAsset": {
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "mediaAssetId": {
+            "description": "Media asset ID",
+            "format": "uuid",
+            "type": "string"
+          },
+          "organizationId": {
+            "description": "Organization the call acts in, by ID (a UUID). When present, the server resolves the session organization from it instead of the caller's selected organization, and runs its membership and permission checks there. A caller who is not a live member of the named organization receives the same 404 as an unknown resource. Omitted, a path or query `orgId` the operation takes names the organization when sent; otherwise the caller's selected organization applies when it is not nil; otherwise the server defaults among the caller's live organizations, using the only one when exactly one qualifies. When the call needs an acting organization and several qualify, an operation that declares the OrganizationSelectionRequired response answers 409 `organization_selection_required`. The resolution order is in docs/mcp-operation-contract.md, the organization selector.",
+            "maxLength": 36,
+            "minLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "mediaAssetId"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "description": "Server-returned media asset: one image or video file an organization\nuploaded, or picked from their Google Drive, so that a content item can\npost it without a link. A content\nitem refers to an asset by its `id`, never by a URL; a short-lived\ndownload URL is minted only when the file is about to be used\n(`getMediaAssetDownload`) and is never stored.\nAn asset is created `pending` with a short-lived upload URL, becomes\n`ready` once `completeMediaAsset` has checked the stored bytes against\nthe declared size, type and SHA-256, or `rejected` when they do not\nmatch. An asset made by `importMediaAsset` from a picked Google Drive\nfile has no upload: it is created `ready`, with its type, size and\nSHA-256 read from the file. A `pending` asset that is never completed, and a `ready` asset\nwhose retention ended, read as `expired` from `expiresAt` on: expiry is\nevaluated when the asset is read, so an asset never reads `pending` or\n`ready` past its `expiresAt`.\nNo field carries a storage credential, a bucket name, an object key or a\nsigned URL. The bytes live in the backend `backend` names, under a\nlocation only the server knows.\n",
+        "properties": {
+          "backend": {
+            "description": "Where the bytes are stored (`r2` or `gdrive`). One of: r2, gdrive.",
+            "type": "string"
+          },
+          "bytes": {
+            "description": "Size of the file in bytes, as declared at create or, for an import, read from the Drive file. `completeMediaAsset` refuses an upload whose stored size differs.\n",
+            "type": "integer"
+          },
+          "completedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time `completeMediaAsset` accepted the upload, or `importMediaAsset` made the asset. Null until the asset is `ready`, and on a `rejected` asset."
+          },
+          "connectionId": {
+            "description": "ID of the Google Drive connection (`connections.id`) the file was uploaded through, or the one a Picker session picked the file through. Set only when `backend` is `gdrive`; omitted for `r2`, and when that connection was later deleted.\n",
+            "type": "string"
+          },
+          "contentType": {
+            "description": "Media type of the file, from the closed allowlist; checked against the sniffed bytes on completion. One of: image/png, image/jpeg, image/gif, image/webp, image/heic, video/mp4, video/quicktime, video/webm.",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "Timestamp of media asset creation.",
+            "type": "string"
+          },
+          "createdBy": {
+            "description": "ID of the user whose session created the asset. Derived from the authenticated session, never client-settable. Omitted when that user was later purged.\n",
+            "type": "string"
+          },
+          "createdByClient": {
+            "description": "OAuth client ID of the AI app that created the asset. Server-set from the access token, never client-settable (it is not in `MediaAssetPayload`), and never changed by an update. Empty or omitted on an asset a person created. Provenance only: it takes no part in the member's pending upload limit.\n",
+            "type": "string"
+          },
+          "deletedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Timestamp when the media asset was deleted. A deleted asset is never returned by the API."
+          },
+          "expiresAt": {
+            "description": "Time the asset stops being usable. Always set by the server. While `pending` it is the end of the upload window (`uploadWindowSeconds` of the quota after creation). Once `ready` it is `retainUntil` when the client set one, otherwise `completedAt` plus the organization's `defaultRetentionDays`. Past it the asset reads `expired`, no download is minted, and the stored bytes of an `r2` asset are removed.\n",
+            "type": "string"
+          },
+          "externalId": {
+            "description": "Identifier of the file in the person's own storage: the Google Drive file ID when `backend` is `gdrive`. Server-written once the upload is completed, or at import (`importMediaAsset`), where it names the server's copy of the picked file in the person's My Drive; omitted for `r2`, whose storage location is never on the wire, and while a `gdrive` asset is `pending`.\n",
+            "type": "string"
+          },
+          "id": {
+            "description": "Server-generated media asset ID. Reveals nothing about the file or where it is stored.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Image or video, derived by the server from `contentType`. One of: image, video.",
+            "type": "string"
+          },
+          "locationStripped": {
+            "description": "Whether the uploading client removed location metadata (EXIF and XMP GPS, plus maker notes and device serial numbers) from the file before uploading it. Declared by the client and recorded as sent; the server does not inspect the bytes for metadata. Always `false` on an imported asset, whose file is copied as it is. `false` records that the bytes may still carry where they were captured, for example a video whose location the client could not remove.\n",
+            "type": "boolean"
+          },
+          "name": {
+            "description": "Display name of the file, typically its original file name. Shown to people only; the type is never inferred from it.\n",
+            "type": "string"
+          },
+          "organizationId": {
+            "description": "Owning organization ID. Derived from the authenticated session, never client-settable.",
+            "type": "string"
+          },
+          "rejectionReason": {
+            "description": "Why the upload was rejected. Set only on a `rejected` asset. One of: missing, size, type, checksum.",
+            "type": "string"
+          },
+          "retainUntil": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time the client asked the asset to stay downloadable until, from the create or import payload or the last `updateMediaAsset`. Null when the client never asked, in which case the organization's default retention applies once the asset is completed.\n"
+          },
+          "sha256": {
+            "description": "Lowercase hex SHA-256 of the file's bytes as uploaded (after any metadata stripping), as declared at create or, for an import, computed over the bytes the server copied. `completeMediaAsset` refuses an upload whose stored bytes hash differently, and a reader compares the bytes it downloads against it before posting them.\n",
+            "type": "string"
+          },
+          "status": {
+            "description": "Lifecycle of the asset, evaluated when it is read. One of: pending, ready, rejected, expired.",
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "Timestamp of last media asset modification.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "organizationId",
+          "backend",
+          "kind",
+          "contentType",
+          "bytes",
+          "sha256",
+          "locationStripped",
+          "status",
+          "expiresAt",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "Media Asset Schema",
+        "type": "object"
+      }
+    },
+    "insertContentItem": {
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "approvalPolicy": {
+            "description": "The item's own approval policy. Optional: omitted on insert, the\nitem inherits; omitted on update, the stored value is kept;\n`inherit` on update clears an explicit value back to inherit; the\nfield does not accept null.\nA caller without Decide Content Item Approvals in the session\norganization is refused with a 403 and nothing changes when it\nsends a value that would change the stored one: on insert,\n`required` or `not_required`; on update, a value different from\nthe stored one (absent and `inherit` are one value, since the\nserver stores `inherit` as null). Sending back the unchanged stored value\nis accepted, and an omitted value on update keeps the stored one and is\nnever refused. An AI app token never carries that key. Interim: until\nthe upstream policies exist, `inherit` or absent resolves by the\norganization's plan (to `required` when the plan has publish\napproval and the writer lacks Decide Content Item Approvals,\nnarrowed by the token's scopes, to `not_required` otherwise), and\nthe item's approval source is `item` for an explicit value or\n`fallback` for `inherit` or absent.\n",
+            "enum": [
+              "required",
+              "not_required",
+              "inherit"
+            ],
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "description": "The content values (`ContentItemData`). On insert, the item's\nvalues; on update, a sent `data` replaces the stored blob whole\nand an omitted one keeps it.\n",
+            "properties": {
+              "amplify": {
+                "anyOf": [
+                  {
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The post to amplify instead of writing a new one: a link to an\nX or LinkedIn post to repost (with `message_text` as the\nrepost's own words when set), or the GitHub issue or pull\nrequest to react to. A profile never amplifies its own post.\n"
+              },
+              "approved": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Marked ready: the first posting gate. `true` lets the posting\nclient post the item once no hold is open (the typed `approved`\nof the item is true); absent, `null` or `false` keeps it a draft\nthat never posts. Only a boolean is accepted: a text value such\nas \"no\" would read as ready to an older posting client.\n"
+              },
+              "comment_on": {
+                "anyOf": [
+                  {
+                    "maxLength": 2048,
+                    "pattern": "^(https?://\\S+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "A link to the post to comment on with `message_text`, on\nLinkedIn, X, Reddit, Hacker News or YouTube.\n"
+              },
+              "date_promoted": {
+                "anyOf": [
+                  {
+                    "maxLength": 65535,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Result key, written by the posting client: when the item was\nposted, as `YYYY-MM-DD HH:MM:SS` in the posting computer's time\nzone, `<profile>: <time>` entries joined by `; ` for an item\naddressed to every profile, or `clicked, outcome not read\n<time>` when a submission's outcome could not be read. Set means\nposted: the item is not posted again. An AI app may send it only\nas stored.\n"
+              },
+              "destination": {
+                "anyOf": [
+                  {
+                    "maxLength": 2048,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Where the post goes: `r/<name>` on Reddit; a channel (`#name`),\na person (`@name`) or a Slack link on Slack; the link a Hacker\nNews submission points at; on LinkedIn, the name of one of the\nprofile's configured Group or Page destinations. Absent, the\nitem posts to the profile's own feed.\n"
+              },
+              "encoded_post": {
+                "anyOf": [
+                  {
+                    "maxLength": 40000,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The pre-encoded form of a LinkedIn feed post, when the item\ncarries one; the posting client passes it with `message_text`.\nUnused on the other platforms.\n"
+              },
+              "extra": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "properties": {
+                      "Approved by": {
+                        "anyOf": [
+                          {
+                            "maxLength": 500,
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Record key: who marked the item ready and when, as\n`<who> at <time>`, written when a person marks it ready in the\napp. Display only; it approves nothing. An AI app may send it\nonly as stored.\n"
+                      },
+                      "Community": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "yes",
+                              "no"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "YouTube only. Whether the upload is shared to the channel's community."
+                      },
+                      "Short": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "yes",
+                              "no"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "YouTube only. Whether the upload is a Short."
+                      },
+                      "Visibility": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "private",
+                              "unlisted",
+                              "public"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "YouTube only. Who can see the upload."
+                      }
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Values beside the posting columns: the YouTube settings, the record\nof who marked the item ready, and any key a writer keeps for itself\n(kept as given). In a merge (`updateContentItemFields`) it is merged\none level down, and a key sent as `null` is removed.\n"
+              },
+              "gdrive_link": {
+                "anyOf": [
+                  {
+                    "maxLength": 2048,
+                    "pattern": "^(https?://\\S+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "A shared Google Drive link to the image, used when `image_url`\nis empty; the posting client turns it into a direct download\nlink and fetches it without credentials.\n"
+              },
+              "image_url": {
+                "anyOf": [
+                  {
+                    "maxLength": 2048,
+                    "pattern": "^(https?://\\S+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "An http or https link to the image to attach on X or LinkedIn,\nfetched without credentials when the item posts.\n"
+              },
+              "message_text": {
+                "anyOf": [
+                  {
+                    "maxLength": 40000,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The text to post: the post body on LinkedIn, X, Bluesky, Reddit\n(a text post) and Slack, the comment text when `comment_on` is\nset, the description of a YouTube upload, and the text of a\nHacker News text submission.\n"
+              },
+              "platform": {
+                "description": "The platform an item posts to: the platforms the posting client\npublishes to, each spelled once in canonical lower case. Bluesky is\n`bluesky` only. `twitter` is read as `x`; new writers use `x`.\n`layer5` and `meshery` name blog platforms the posting run does not\npublish to: such an item stays queued and is refused at posting time.\nThe enum lists only these canonical values, which generated clients\nand the hosted MCP server send. Matching is case-insensitive: on\ncreate, replace and merge the server accepts a listed platform in\nany case, and `bsky`, and stores the canonical value (lowercased,\n`bsky` as `bluesky`); a stored value is answered in that form. An\nunknown platform is refused with 400.\n",
+                "enum": [
+                  "linkedin",
+                  "x",
+                  "twitter",
+                  "reddit",
+                  "hn",
+                  "slack",
+                  "bluesky",
+                  "github",
+                  "youtube",
+                  "layer5",
+                  "meshery"
+                ],
+                "type": "string"
+              },
+              "promote_on": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The earliest time the item may post, an RFC 3339 time with a\nzone offset or `Z` (for example `2026-12-06T15:00:00Z`). Absent\nor `null`, the item posts at the next posting run once both\ngates are open.\n"
+              },
+              "promotion_link": {
+                "anyOf": [
+                  {
+                    "maxLength": 65535,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Result key, written by the posting client: the link of the\npublished post, or `<profile>: <link>` entries joined by `; ` for\nan item addressed to every profile. An AI app may send it only\nas stored.\n"
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "maxLength": 300,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The title of a Hacker News submission, a Reddit post or a\nYouTube upload. Unused on the other platforms.\n"
+              },
+              "video_url": {
+                "anyOf": [
+                  {
+                    "maxLength": 2048,
+                    "pattern": "^(https?://\\S+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "An http or https link to the video to attach on X or LinkedIn,\nor to upload to YouTube, fetched without credentials.\n"
+              }
+            },
+            "type": "object"
+          },
+          "idempotencyKey": {
+            "description": "Client-chosen key that makes a create safe to retry. The server keeps the organization, the user, the key, a hash of the request and the final response for 24 hours. Only a final response that is not a 5xx is stored. The server answers a 5xx only after it has rolled back the write; a 5xx it answers is not stored and releases the key's claim, so a retry with the same key is processed as new. A response the server has committed is final and is stored, even if a gateway in front of the server later fails the client's connection. A retry with the same key and the same request hash returns the stored response without creating anything again. A retry with the same key and a different request hash answers 422 and creates nothing. A retry with the same key that arrives while the earlier request with that key is still being processed answers 409 with the body `code` `idempotency_key_in_flight` and creates nothing. Once the first request has finished without a 5xx, a retry receives the stored response; after a 5xx, a retry is processed as new. Precedence: while the first request with a key is in flight, every retry with that key answers 409 whatever its body; only once the first request has finished does a retry with a different body answer 422. The in-flight claim of a request that never finished expires 24 hours after it was taken, the same TTL as the stored response; no shorter in-flight lease applies. A retry after that expiry is processed as new. Omitted, the create is not deduplicated. Use a fresh random value (a UUID) per intended create.",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "mediaAssetIds": {
+            "description": "The media assets the item posts, in posting order. Omitted on\ninsert means none; omitted on update keeps the stored list (old\nclients send the whole item without it); an empty array clears it.\nEvery id must name a live `ready` media asset of the session\norganization, else 400.\n",
+            "items": {
+              "description": "ID of a media_asset in the same organization.",
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "type": "array",
+            "uniqueItems": true
+          },
+          "organizationId": {
+            "description": "Organization the call acts in, by ID (a UUID). When present, the server resolves the session organization from it instead of the caller's selected organization, and runs its membership and permission checks there. A caller who is not a live member of the named organization receives the same 404 as an unknown resource. Omitted, a path or query `orgId` the operation takes names the organization when sent; otherwise the caller's selected organization applies when it is not nil; otherwise the server defaults among the caller's live organizations, using the only one when exactly one qualifies. When the call needs an acting organization and several qualify, an operation that declares the OrganizationSelectionRequired response answers 409 `organization_selection_required`. The resolution order is in docs/mcp-operation-contract.md, the organization selector.",
+            "maxLength": 36,
+            "minLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "type": "string"
+          },
+          "profile": {
+            "description": "ID of the owning profile: a live profile of the session\norganization. A write that sets it, or changes it, to a value\nthat names no such profile is refused with a 400; a write that\nsends back the stored value is never refused for it.\n",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "rowNumber": {
+            "description": "Row number of the content item, unique across the live content\nitems of the organization. Optional: omitted on insert, the\nserver assigns the next row number of the organization; omitted\non update, the stored row number is kept.\n",
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "description": "Server-returned content item as persisted by the owning service.\nContent items carry a row number and a server-computed fingerprint over\ntheir canonical values; updates are conditional on the fingerprint the\nwriter read, so stale writes are refused rather than silently applied.\n`data` is typed by `ContentItemData` (the keys the posting client reads).\nA retracted item keeps its row and records who retracted it. See\ndocs/content-item-contract.md.\n",
+        "properties": {
+          "approvalPolicy": {
+            "description": "The item's own approval policy. Absent means inherit. An explicit `required` or `not_required` wins over every higher-level setting; `inherit` or absent inherits from higher-level settings (platform, workspace, profile). Interim: until the upstream policies exist, `inherit` or absent resolves by the organization's plan: to `required` when the plan has publish approval and the writer lacks Decide Content Item Approvals (narrowed by the token's scopes), and to `not_required` otherwise. Only a person with Decide Content Item Approvals may write a value that changes the stored one; an AI app never can. Changing it alone re-resolves the approval. A change whose result is required (`required`, or `inherit` or absent when the interim rule resolves it to required) resets an approved item and opens its request. A change whose result is not required never changes `approved`, and any change leaves an unapproved item with an open request, whatever the result (see updateContentItem). Stored in the nullable `approval_policy` column; null means inherit, and a written `inherit` is stored as null, so reads return it absent. One of: required, not_required, inherit.",
+            "type": "string"
+          },
+          "approvalPolicySource": {
+            "description": "Server-computed and read-only: the level that decided `approvalRequired`, resolved at insert, again at each content edit, and again when `approvalPolicy` changes (see updateContentItem), stored in the `approval_policy_source` column. `item` when the item's own `approvalPolicy` was explicit; `fallback` when no level set a value and the fallback rule decided. The other levels name the higher level that set the value: `workspace`, `profile`, `organization` and `platform`, listed in their planned order. Interim: until the upstream policies exist, only `item` and `fallback` are active (an absent or `inherit` policy resolves to `fallback`). The other four levels become active as that hierarchy lands. Never in a payload. Absent on items inserted before this field shipped. One of: item, workspace, profile, organization, platform, fallback.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "approvalRequired": {
+            "description": "Server-computed and read-only: whether the item needs a person's approval, resolved at insert, again at each content edit, and again when `approvalPolicy` changes (see updateContentItem) from its `approvalPolicy` and the higher-level settings. Stored in the `approval_required` column. Never in a payload. A change to `approvalPolicy` alone re-resolves it; a higher-level setting alone does not, and the next content edit resolves it again. Interim: until the upstream policies exist, an absent or `inherit` policy resolves with approval source `fallback`, to `true` when the organization's plan has publish approval and the writer lacks Decide Content Item Approvals, and to `false` otherwise. Absent on items inserted before this field shipped.\n",
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "approved": {
+            "default": false,
+            "description": "Whether the item is approved to run. Server-set and read-only: it is not in ContentItemPayload. At insert the server sets it from the effective approval, which is resolved at insert, again at each content edit, and again when `approvalPolicy` changes: `false` with a pending `content_item_approval` request when `approvalRequired` is true, and `true` with no request when it is false. Afterwards `approveRequest` in the request construct sets it to true, and so does the one-time backfill of a row written before this field shipped (see below); that operation needs the Decide Content Item Approvals key and is never an AI app tool. A content edit that resolves to required sets it back to false. Any content edit that leaves it unapproved supersedes an open request with a fresh pending one, so after the edit an unapproved item has an open request (see updateContentItem). A change to `approvalPolicy` whose resolved result is required does the same to an approved item, and `retractContentItem` sets it to false and opens a request whatever the policy. The client that runs the queue reads this field: it posts an item only when this is true and `data.approved` is true (the two gates). For one release after this field ships, servers mirror it into the free-form `Approved?` column in `data` for older readers, and backfill `approved` once from that column for rows written before the field shipped, so every row carries a value. A client-sent `Approved?` never approves an item. New readers read this field only. See docs/content-item-contract.md.\n",
+            "type": "boolean"
+          },
+          "createdAt": {
+            "description": "Timestamp of content item creation.",
+            "type": "string"
+          },
+          "createdBy": {
+            "description": "ID of the user whose session created the content item. Derived from the authenticated session, never client-settable, and never changed by an update. Omitted on content items created before it was recorded, and when that user was later purged.\n",
+            "type": "string"
+          },
+          "createdByClient": {
+            "description": "OAuth client ID of the AI app that created the item. Provenance only: it takes no part in any rule, the daily creation limit and the approval hold included. Server-set from the access token, never client-settable, and never changed by an update. Empty or omitted on an item a person created.\n",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "description": "The content values (`ContentItemData`): what the item posts, whether it is marked ready (`approved`), and once posted `date_promoted` and `promotion_link`. Also carries the server-owned `Approved?` mirror of the typed `approved`, and any key a writer kept outside the typed set.\n",
+            "properties": {
+              "amplify": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The post to amplify instead of writing a new one: a link to an\nX or LinkedIn post to repost (with `message_text` as the\nrepost's own words when set), or the GitHub issue or pull\nrequest to react to. A profile never amplifies its own post.\n"
+              },
+              "approved": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Marked ready: the first posting gate. `true` lets the posting\nclient post the item once no hold is open (the typed `approved`\nof the item is true); absent, `null` or `false` keeps it a draft\nthat never posts. Only a boolean is accepted: a text value such\nas \"no\" would read as ready to an older posting client.\n"
+              },
+              "comment_on": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "A link to the post to comment on with `message_text`, on\nLinkedIn, X, Reddit, Hacker News or YouTube.\n"
+              },
+              "date_promoted": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Result key, written by the posting client: when the item was\nposted, as `YYYY-MM-DD HH:MM:SS` in the posting computer's time\nzone, `<profile>: <time>` entries joined by `; ` for an item\naddressed to every profile, or `clicked, outcome not read\n<time>` when a submission's outcome could not be read. Set means\nposted: the item is not posted again. An AI app may send it only\nas stored.\n"
+              },
+              "destination": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Where the post goes: `r/<name>` on Reddit; a channel (`#name`),\na person (`@name`) or a Slack link on Slack; the link a Hacker\nNews submission points at; on LinkedIn, the name of one of the\nprofile's configured Group or Page destinations. Absent, the\nitem posts to the profile's own feed.\n"
+              },
+              "encoded_post": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The pre-encoded form of a LinkedIn feed post, when the item\ncarries one; the posting client passes it with `message_text`.\nUnused on the other platforms.\n"
+              },
+              "extra": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "properties": {
+                      "Approved by": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Record key: who marked the item ready and when, as\n`<who> at <time>`, written when a person marks it ready in the\napp. Display only; it approves nothing. An AI app may send it\nonly as stored.\n"
+                      },
+                      "Community": {
+                        "anyOf": [
+                          {
+                            "description": "One of: yes, no.",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "YouTube only. Whether the upload is shared to the channel's community."
+                      },
+                      "Short": {
+                        "anyOf": [
+                          {
+                            "description": "One of: yes, no.",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "YouTube only. Whether the upload is a Short."
+                      },
+                      "Visibility": {
+                        "anyOf": [
+                          {
+                            "description": "One of: private, unlisted, public.",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "YouTube only. Who can see the upload."
+                      }
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Values beside the posting columns: the YouTube settings, the record\nof who marked the item ready, and any key a writer keeps for itself\n(kept as given). In a merge (`updateContentItemFields`) it is merged\none level down, and a key sent as `null` is removed.\n"
+              },
+              "gdrive_link": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "A shared Google Drive link to the image, used when `image_url`\nis empty; the posting client turns it into a direct download\nlink and fetches it without credentials.\n"
+              },
+              "image_url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "An http or https link to the image to attach on X or LinkedIn,\nfetched without credentials when the item posts.\n"
+              },
+              "message_text": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The text to post: the post body on LinkedIn, X, Bluesky, Reddit\n(a text post) and Slack, the comment text when `comment_on` is\nset, the description of a YouTube upload, and the text of a\nHacker News text submission.\n"
+              },
+              "platform": {
+                "description": "The platform an item posts to: the platforms the posting client\npublishes to, each spelled once in canonical lower case. Bluesky is\n`bluesky` only. `twitter` is read as `x`; new writers use `x`.\n`layer5` and `meshery` name blog platforms the posting run does not\npublish to: such an item stays queued and is refused at posting time.\nThe enum lists only these canonical values, which generated clients\nand the hosted MCP server send. Matching is case-insensitive: on\ncreate, replace and merge the server accepts a listed platform in\nany case, and `bsky`, and stores the canonical value (lowercased,\n`bsky` as `bluesky`); a stored value is answered in that form. An\nunknown platform is refused with 400. One of: linkedin, x, twitter, reddit, hn, slack, bluesky, github, youtube, layer5, meshery.",
+                "type": "string"
+              },
+              "promote_on": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The earliest time the item may post, an RFC 3339 time with a\nzone offset or `Z` (for example `2026-12-06T15:00:00Z`). Absent\nor `null`, the item posts at the next posting run once both\ngates are open.\n"
+              },
+              "promotion_link": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Result key, written by the posting client: the link of the\npublished post, or `<profile>: <link>` entries joined by `; ` for\nan item addressed to every profile. An AI app may send it only\nas stored.\n"
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The title of a Hacker News submission, a Reddit post or a\nYouTube upload. Unused on the other platforms.\n"
+              },
+              "video_url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "An http or https link to the video to attach on X or LinkedIn,\nor to upload to YouTube, fetched without credentials.\n"
+              }
+            },
+            "type": "object"
+          },
+          "deletedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Timestamp when the content item was soft-deleted."
+          },
+          "fingerprint": {
+            "description": "Hex digest over the canonical content values (`data`, `profile`, `rowNumber` and, when set, `mediaAssetIds`), typed so null, empty string, zero and false differ. An item without `mediaAssetIds` hashes exactly as it did before the field existed. Every write that changes one of them changes it, a result write-back and a retraction included. Server-computed; used for conditional updates.\n",
+            "type": "string"
+          },
+          "id": {
+            "description": "Server-generated content item ID.",
+            "type": "string"
+          },
+          "mediaAssetIds": {
+            "description": "The media assets the item posts, in posting order. Ids only, never URLs. Omitted when the item posts no file. Every id must name a live `ready` media asset of the session organization when the item is written, else the write answers 400: an approver then reviews media whose bytes are final, because a `ready` asset's bytes never change.\n",
+            "items": {
+              "description": "ID of a media_asset in the same organization.",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "organizationId": {
+            "description": "Owning organization ID. Derived from the authenticated session, never client-settable.",
+            "type": "string"
+          },
+          "profile": {
+            "description": "ID of the owning profile, a profile of the organization. Items stored before writes were checked may carry another subject, which the posting client reads as a profile name.\n",
+            "type": "string"
+          },
+          "retractedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the item was last retracted (`retractContentItem`). Server-set, never in a payload, and kept after the retraction is undone, so it is a record, not the item's state: whether the item is held is `approved`, and whether it is ready is `data.approved`. Omitted on an item never retracted.\n"
+          },
+          "retractedBy": {
+            "description": "ID of the user whose session last retracted the item. Server-set, never in a payload. Omitted on an item never retracted.\n",
+            "type": "string"
+          },
+          "retractedByClient": {
+            "description": "OAuth client ID of the AI app that last retracted the item, from the access token. Server-set, never in a payload. Empty or omitted when a person retracted it, or when it was never retracted.\n",
+            "type": "string"
+          },
+          "retractionReason": {
+            "description": "The `reason` sent with the last retraction, shown to the person who decides the item's request. Server-set from that call, never in a content payload. Omitted when none was sent.\n",
+            "type": "string"
+          },
+          "rowNumber": {
+            "description": "Row number of the content item, unique across the live content items of the organization.",
+            "type": "integer"
+          },
+          "updatedAt": {
+            "description": "Timestamp of last content item modification.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "organizationId",
+          "profile",
+          "rowNumber",
+          "fingerprint",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "Content Item Schema",
+        "type": "object"
+      }
+    },
+    "getContentItem": {
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "contentItemId": {
+            "description": "Content item ID",
+            "format": "uuid",
+            "type": "string"
+          },
+          "organizationId": {
+            "description": "Organization the call acts in, by ID (a UUID). When present, the server resolves the session organization from it instead of the caller's selected organization, and runs its membership and permission checks there. A caller who is not a live member of the named organization receives the same 404 as an unknown resource. Omitted, a path or query `orgId` the operation takes names the organization when sent; otherwise the caller's selected organization applies when it is not nil; otherwise the server defaults among the caller's live organizations, using the only one when exactly one qualifies. When the call needs an acting organization and several qualify, an operation that declares the OrganizationSelectionRequired response answers 409 `organization_selection_required`. The resolution order is in docs/mcp-operation-contract.md, the organization selector.",
+            "maxLength": 36,
+            "minLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contentItemId"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "description": "Server-returned content item as persisted by the owning service.\nContent items carry a row number and a server-computed fingerprint over\ntheir canonical values; updates are conditional on the fingerprint the\nwriter read, so stale writes are refused rather than silently applied.\n`data` is typed by `ContentItemData` (the keys the posting client reads).\nA retracted item keeps its row and records who retracted it. See\ndocs/content-item-contract.md.\n",
+        "properties": {
+          "approvalPolicy": {
+            "description": "The item's own approval policy. Absent means inherit. An explicit `required` or `not_required` wins over every higher-level setting; `inherit` or absent inherits from higher-level settings (platform, workspace, profile). Interim: until the upstream policies exist, `inherit` or absent resolves by the organization's plan: to `required` when the plan has publish approval and the writer lacks Decide Content Item Approvals (narrowed by the token's scopes), and to `not_required` otherwise. Only a person with Decide Content Item Approvals may write a value that changes the stored one; an AI app never can. Changing it alone re-resolves the approval. A change whose result is required (`required`, or `inherit` or absent when the interim rule resolves it to required) resets an approved item and opens its request. A change whose result is not required never changes `approved`, and any change leaves an unapproved item with an open request, whatever the result (see updateContentItem). Stored in the nullable `approval_policy` column; null means inherit, and a written `inherit` is stored as null, so reads return it absent. One of: required, not_required, inherit.",
+            "type": "string"
+          },
+          "approvalPolicySource": {
+            "description": "Server-computed and read-only: the level that decided `approvalRequired`, resolved at insert, again at each content edit, and again when `approvalPolicy` changes (see updateContentItem), stored in the `approval_policy_source` column. `item` when the item's own `approvalPolicy` was explicit; `fallback` when no level set a value and the fallback rule decided. The other levels name the higher level that set the value: `workspace`, `profile`, `organization` and `platform`, listed in their planned order. Interim: until the upstream policies exist, only `item` and `fallback` are active (an absent or `inherit` policy resolves to `fallback`). The other four levels become active as that hierarchy lands. Never in a payload. Absent on items inserted before this field shipped. One of: item, workspace, profile, organization, platform, fallback.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "approvalRequired": {
+            "description": "Server-computed and read-only: whether the item needs a person's approval, resolved at insert, again at each content edit, and again when `approvalPolicy` changes (see updateContentItem) from its `approvalPolicy` and the higher-level settings. Stored in the `approval_required` column. Never in a payload. A change to `approvalPolicy` alone re-resolves it; a higher-level setting alone does not, and the next content edit resolves it again. Interim: until the upstream policies exist, an absent or `inherit` policy resolves with approval source `fallback`, to `true` when the organization's plan has publish approval and the writer lacks Decide Content Item Approvals, and to `false` otherwise. Absent on items inserted before this field shipped.\n",
+            "readOnly": true,
+            "type": "boolean"
+          },
+          "approved": {
+            "default": false,
+            "description": "Whether the item is approved to run. Server-set and read-only: it is not in ContentItemPayload. At insert the server sets it from the effective approval, which is resolved at insert, again at each content edit, and again when `approvalPolicy` changes: `false` with a pending `content_item_approval` request when `approvalRequired` is true, and `true` with no request when it is false. Afterwards `approveRequest` in the request construct sets it to true, and so does the one-time backfill of a row written before this field shipped (see below); that operation needs the Decide Content Item Approvals key and is never an AI app tool. A content edit that resolves to required sets it back to false. Any content edit that leaves it unapproved supersedes an open request with a fresh pending one, so after the edit an unapproved item has an open request (see updateContentItem). A change to `approvalPolicy` whose resolved result is required does the same to an approved item, and `retractContentItem` sets it to false and opens a request whatever the policy. The client that runs the queue reads this field: it posts an item only when this is true and `data.approved` is true (the two gates). For one release after this field ships, servers mirror it into the free-form `Approved?` column in `data` for older readers, and backfill `approved` once from that column for rows written before the field shipped, so every row carries a value. A client-sent `Approved?` never approves an item. New readers read this field only. See docs/content-item-contract.md.\n",
+            "type": "boolean"
+          },
+          "createdAt": {
+            "description": "Timestamp of content item creation.",
+            "type": "string"
+          },
+          "createdBy": {
+            "description": "ID of the user whose session created the content item. Derived from the authenticated session, never client-settable, and never changed by an update. Omitted on content items created before it was recorded, and when that user was later purged.\n",
+            "type": "string"
+          },
+          "createdByClient": {
+            "description": "OAuth client ID of the AI app that created the item. Provenance only: it takes no part in any rule, the daily creation limit and the approval hold included. Server-set from the access token, never client-settable, and never changed by an update. Empty or omitted on an item a person created.\n",
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": true,
+            "description": "The content values (`ContentItemData`): what the item posts, whether it is marked ready (`approved`), and once posted `date_promoted` and `promotion_link`. Also carries the server-owned `Approved?` mirror of the typed `approved`, and any key a writer kept outside the typed set.\n",
+            "properties": {
+              "amplify": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The post to amplify instead of writing a new one: a link to an\nX or LinkedIn post to repost (with `message_text` as the\nrepost's own words when set), or the GitHub issue or pull\nrequest to react to. A profile never amplifies its own post.\n"
+              },
+              "approved": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Marked ready: the first posting gate. `true` lets the posting\nclient post the item once no hold is open (the typed `approved`\nof the item is true); absent, `null` or `false` keeps it a draft\nthat never posts. Only a boolean is accepted: a text value such\nas \"no\" would read as ready to an older posting client.\n"
+              },
+              "comment_on": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "A link to the post to comment on with `message_text`, on\nLinkedIn, X, Reddit, Hacker News or YouTube.\n"
+              },
+              "date_promoted": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Result key, written by the posting client: when the item was\nposted, as `YYYY-MM-DD HH:MM:SS` in the posting computer's time\nzone, `<profile>: <time>` entries joined by `; ` for an item\naddressed to every profile, or `clicked, outcome not read\n<time>` when a submission's outcome could not be read. Set means\nposted: the item is not posted again. An AI app may send it only\nas stored.\n"
+              },
+              "destination": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Where the post goes: `r/<name>` on Reddit; a channel (`#name`),\na person (`@name`) or a Slack link on Slack; the link a Hacker\nNews submission points at; on LinkedIn, the name of one of the\nprofile's configured Group or Page destinations. Absent, the\nitem posts to the profile's own feed.\n"
+              },
+              "encoded_post": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The pre-encoded form of a LinkedIn feed post, when the item\ncarries one; the posting client passes it with `message_text`.\nUnused on the other platforms.\n"
+              },
+              "extra": {
+                "anyOf": [
+                  {
+                    "additionalProperties": true,
+                    "properties": {
+                      "Approved by": {
+                        "anyOf": [
+                          {
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Record key: who marked the item ready and when, as\n`<who> at <time>`, written when a person marks it ready in the\napp. Display only; it approves nothing. An AI app may send it\nonly as stored.\n"
+                      },
+                      "Community": {
+                        "anyOf": [
+                          {
+                            "description": "One of: yes, no.",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "YouTube only. Whether the upload is shared to the channel's community."
+                      },
+                      "Short": {
+                        "anyOf": [
+                          {
+                            "description": "One of: yes, no.",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "YouTube only. Whether the upload is a Short."
+                      },
+                      "Visibility": {
+                        "anyOf": [
+                          {
+                            "description": "One of: private, unlisted, public.",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "YouTube only. Who can see the upload."
+                      }
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Values beside the posting columns: the YouTube settings, the record\nof who marked the item ready, and any key a writer keeps for itself\n(kept as given). In a merge (`updateContentItemFields`) it is merged\none level down, and a key sent as `null` is removed.\n"
+              },
+              "gdrive_link": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "A shared Google Drive link to the image, used when `image_url`\nis empty; the posting client turns it into a direct download\nlink and fetches it without credentials.\n"
+              },
+              "image_url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "An http or https link to the image to attach on X or LinkedIn,\nfetched without credentials when the item posts.\n"
+              },
+              "message_text": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The text to post: the post body on LinkedIn, X, Bluesky, Reddit\n(a text post) and Slack, the comment text when `comment_on` is\nset, the description of a YouTube upload, and the text of a\nHacker News text submission.\n"
+              },
+              "platform": {
+                "description": "The platform an item posts to: the platforms the posting client\npublishes to, each spelled once in canonical lower case. Bluesky is\n`bluesky` only. `twitter` is read as `x`; new writers use `x`.\n`layer5` and `meshery` name blog platforms the posting run does not\npublish to: such an item stays queued and is refused at posting time.\nThe enum lists only these canonical values, which generated clients\nand the hosted MCP server send. Matching is case-insensitive: on\ncreate, replace and merge the server accepts a listed platform in\nany case, and `bsky`, and stores the canonical value (lowercased,\n`bsky` as `bluesky`); a stored value is answered in that form. An\nunknown platform is refused with 400. One of: linkedin, x, twitter, reddit, hn, slack, bluesky, github, youtube, layer5, meshery.",
+                "type": "string"
+              },
+              "promote_on": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The earliest time the item may post, an RFC 3339 time with a\nzone offset or `Z` (for example `2026-12-06T15:00:00Z`). Absent\nor `null`, the item posts at the next posting run once both\ngates are open.\n"
+              },
+              "promotion_link": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Result key, written by the posting client: the link of the\npublished post, or `<profile>: <link>` entries joined by `; ` for\nan item addressed to every profile. An AI app may send it only\nas stored.\n"
+              },
+              "title": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The title of a Hacker News submission, a Reddit post or a\nYouTube upload. Unused on the other platforms.\n"
+              },
+              "video_url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "An http or https link to the video to attach on X or LinkedIn,\nor to upload to YouTube, fetched without credentials.\n"
+              }
+            },
+            "type": "object"
+          },
+          "deletedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Timestamp when the content item was soft-deleted."
+          },
+          "fingerprint": {
+            "description": "Hex digest over the canonical content values (`data`, `profile`, `rowNumber` and, when set, `mediaAssetIds`), typed so null, empty string, zero and false differ. An item without `mediaAssetIds` hashes exactly as it did before the field existed. Every write that changes one of them changes it, a result write-back and a retraction included. Server-computed; used for conditional updates.\n",
+            "type": "string"
+          },
+          "id": {
+            "description": "Server-generated content item ID.",
+            "type": "string"
+          },
+          "mediaAssetIds": {
+            "description": "The media assets the item posts, in posting order. Ids only, never URLs. Omitted when the item posts no file. Every id must name a live `ready` media asset of the session organization when the item is written, else the write answers 400: an approver then reviews media whose bytes are final, because a `ready` asset's bytes never change.\n",
+            "items": {
+              "description": "ID of a media_asset in the same organization.",
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "organizationId": {
+            "description": "Owning organization ID. Derived from the authenticated session, never client-settable.",
+            "type": "string"
+          },
+          "profile": {
+            "description": "ID of the owning profile, a profile of the organization. Items stored before writes were checked may carry another subject, which the posting client reads as a profile name.\n",
+            "type": "string"
+          },
+          "retractedAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the item was last retracted (`retractContentItem`). Server-set, never in a payload, and kept after the retraction is undone, so it is a record, not the item's state: whether the item is held is `approved`, and whether it is ready is `data.approved`. Omitted on an item never retracted.\n"
+          },
+          "retractedBy": {
+            "description": "ID of the user whose session last retracted the item. Server-set, never in a payload. Omitted on an item never retracted.\n",
+            "type": "string"
+          },
+          "retractedByClient": {
+            "description": "OAuth client ID of the AI app that last retracted the item, from the access token. Server-set, never in a payload. Empty or omitted when a person retracted it, or when it was never retracted.\n",
+            "type": "string"
+          },
+          "retractionReason": {
+            "description": "The `reason` sent with the last retraction, shown to the person who decides the item's request. Server-set from that call, never in a content payload. Omitted when none was sent.\n",
+            "type": "string"
+          },
+          "rowNumber": {
+            "description": "Row number of the content item, unique across the live content items of the organization.",
+            "type": "integer"
+          },
+          "updatedAt": {
+            "description": "Timestamp of last content item modification.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "organizationId",
+          "profile",
+          "rowNumber",
+          "fingerprint",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "Content Item Schema",
+        "type": "object"
+      }
+    },
+    "createSchedule": {
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "The command the posting client runs when it holds the schedule's\nclaim: one of its schedulable commands. Commands that are not here\n(unfollow, find, star, send, session checks, sign-in) cannot be\nscheduled. Three maps keyed by action carry the rest of the\ncontract as data: `x-args-schema` names the component schema of the\naction's `args` (the keys it accepts, their types and the ones it\nrequires), `x-platforms` lists the platforms it may run on (`all`\namong them where it may run on every platform it supports), and\n`x-multi-profile` lists the actions whose `params.profile` may be a\ncomma-separated list or `all`; every other action acts as one\nprofile. `x-ad-hoc` marks the ad-hoc engagement schedules, the ones\nthat act on an audience the person did not queue content for: an\naction mapped to an empty list is always ad-hoc, and an action mapped\nto argument names is ad-hoc when `args` carries any of them. A server\nvalidates a write against these maps, and a live ad-hoc write (not a dry\nrun) follows the approval rule (createSchedule).\n",
+            "enum": [
+              "post",
+              "invite",
+              "connect",
+              "accept",
+              "withdraw",
+              "reconcile",
+              "follow",
+              "comment",
+              "analytics",
+              "report",
+              "watch"
+            ],
+            "type": "string"
+          },
+          "dryRun": {
+            "description": "`true` makes every run a rehearsal: the posting client walks the\naction without acting on any platform and records nothing as\ndone, then releases the claim with the rehearsal's outcome and\nevent. Omitted on create it is false; omitted on update it is\nkept. A dry-run schedule is never held by the approval rule.\n",
+            "type": "boolean"
+          },
+          "enabled": {
+            "default": true,
+            "description": "Whether the schedule is eligible to run.",
+            "type": "boolean"
+          },
+          "idempotencyKey": {
+            "description": "Client-chosen key that makes a create safe to retry. The server keeps the organization, the user, the key, a hash of the request and the final response for 24 hours. Only a final response that is not a 5xx is stored. The server answers a 5xx only after it has rolled back the write; a 5xx it answers is not stored and releases the key's claim, so a retry with the same key is processed as new. A response the server has committed is final and is stored, even if a gateway in front of the server later fails the client's connection. A retry with the same key and the same request hash returns the stored response without creating anything again. A retry with the same key and a different request hash answers 422 and creates nothing. A retry with the same key that arrives while the earlier request with that key is still being processed answers 409 with the body `code` `idempotency_key_in_flight` and creates nothing. Once the first request has finished without a 5xx, a retry receives the stored response; after a 5xx, a retry is processed as new. Precedence: while the first request with a key is in flight, every retry with that key answers 409 whatever its body; only once the first request has finished does a retry with a different body answer 422. The in-flight claim of a request that never finished expires 24 hours after it was taken, the same TTL as the stored response; no shorter in-flight lease applies. A retry after that expiry is processed as new. Omitted, the create is not deduplicated. Use a fresh random value (a UUID) per intended create.",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxRetries": {
+            "default": 0,
+            "description": "Maximum retries before the run is marked failed.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Human-readable name for the schedule.",
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "nextRunAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Next time the schedule becomes due. Omitted on create, it defaults to `runAt`; omitted on update, it is kept. Send null for never due again."
+          },
+          "organizationId": {
+            "description": "Organization the call acts in, by ID (a UUID). When present, the server resolves the session organization from it instead of the caller's selected organization, and runs its membership and permission checks there. A caller who is not a live member of the named organization receives the same 404 as an unknown resource. Omitted, a path or query `orgId` the operation takes names the organization when sent; otherwise the caller's selected organization applies when it is not nil; otherwise the server defaults among the caller's live organizations, using the only one when exactly one qualifies. When the call needs an acting organization and several qualify, an operation that declares the OrganizationSelectionRequired response answers 409 `organization_selection_required`. The resolution order is in docs/mcp-operation-contract.md, the organization selector.",
+            "maxLength": 36,
+            "minLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "type": "string"
+          },
+          "params": {
+            "additionalProperties": false,
+            "description": "Client-settable schedule parameters. Sent on a write, it replaces the\nstored parameters as a whole, except `rowNumber`, which the server\nassigns on create and keeps on every update; a payload that carries\n`rowNumber` is refused with 400, as is any other key not listed here.\n`profile` is required unless the action is `report`, and the server\nchecks `platform` and `args` against the action (`ScheduleAction`).\n`args.subreddit` and `args.window` are refused with 400 unless\n`platform` is `reddit`: the posting client refuses them on a Bluesky\nor GitHub leg before it searches, so a watch on those platforms would\nnever run, and one on `all` (or with no platform) would read only\nReddit and fail its other legs on every run.\n",
+            "not": {
+              "properties": {
+                "args": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "subreddit"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "window"
+                      ]
+                    }
+                  ]
+                },
+                "platform": {
+                  "not": {
+                    "enum": [
+                      "reddit"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "args"
+              ]
+            },
+            "properties": {
+              "args": {
+                "additionalProperties": false,
+                "description": "The action's own options, in camelCase; the posting client maps\neach key to its command's flag (`olderThan` to `--older-than`).\nThis schema is the union of every action's keys; the keys one\naction accepts, and the ones it requires, are the component\n`x-args-schema` names for it on `ScheduleAction`, and a server\nrefuses a key the action does not accept with 400. The run's Posture\nand visibility are not arguments: they are the schedule's `posture`\nand `visibility`.\n",
+                "properties": {
+                  "amplify": {
+                    "description": "A URL `post` amplifies instead of posting the queue. Makes the schedule ad-hoc.",
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "apply": {
+                    "description": "For `withdraw`, `reconcile` and `connect`, act instead of previewing.",
+                    "type": "boolean"
+                  },
+                  "connections": {
+                    "description": "File name of a connections export in the desktop app's own data\nfolder, where the app resolves it. A name only: a path (a `/` or\n`\\`, or a leading `.`) is refused, so a write cannot point the app\nat any other file on the computer that runs the schedule.\n",
+                    "maxLength": 255,
+                    "minLength": 1,
+                    "pattern": "^[^/\\\\.][^/\\\\]*$",
+                    "type": "string"
+                  },
+                  "exclude": {
+                    "description": "Comma-separated accounts or items the run leaves alone.",
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "headless": {
+                    "description": "Run the browser without a window (true) or with one (false). Omitted lets the app choose.",
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "description": "The most people, accounts or results one run acts on. For `follow`, 0 follows the target alone; for `watch`, it is the most results each platform reads, 1 to 100.",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "lookback": {
+                    "description": "For `analytics`, how many days back to collect.",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "message": {
+                    "description": "The text `comment` posts on `target` instead of the queued comment. Makes the schedule ad-hoc.",
+                    "maxLength": 10000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "olderThan": {
+                    "description": "For `withdraw`, the age in days an invitation must exceed.",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "page": {
+                    "description": "The page `invite` invites connections to follow.",
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "query": {
+                    "description": "The words `watch` searches for. The posting client accepts Lucene syntax.",
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "reconcile": {
+                    "description": "For `connect`, reconcile the roster first.",
+                    "type": "boolean"
+                  },
+                  "redditConsent": {
+                    "deprecated": true,
+                    "description": "Deprecated and ignored: it grants nothing and withholds nothing.\nStill accepted so existing clients are not refused, and slated\nfor removal in a later API version. Whether Reddit is read is\ndecided by the Read Reddit permission key (scope `platforms:read`)\nalone; see docs/schedule-contract.md.\n",
+                    "type": "boolean"
+                  },
+                  "sample": {
+                    "description": "How many roster entries `connect` or `reconcile` samples.",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "sort": {
+                    "description": "The order a `watch` ranks results in. The posting client reads `top`\nor `latest` on every platform, and `latest` when it is left out; its\nReddit and GitHub searches refuse any other value.\n",
+                    "enum": [
+                      "top",
+                      "latest"
+                    ],
+                    "type": "string"
+                  },
+                  "source": {
+                    "description": "Where `invite` finds the people to invite. The client's default is `scrape`.",
+                    "maxLength": 255,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "subreddit": {
+                    "description": "For `watch` with `platform` `reddit`, the one subreddit to search, named without the `r/` prefix. A write that sets it with any other platform, or with none, is refused with 400.",
+                    "maxLength": 255,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "target": {
+                    "description": "What the action acts on - a channel or thread for `post`, the accounts for `follow`, a post URL for `comment`.",
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "verbose": {
+                    "description": "Write a detailed run log.",
+                    "type": "boolean"
+                  },
+                  "window": {
+                    "description": "The time window of a `watch` on `platform` `reddit` that sorts by\n`top`. A write that sets it with any other platform, or without\n`sort` `top`, is refused with 400.\n",
+                    "enum": [
+                      "hour",
+                      "day",
+                      "week",
+                      "month",
+                      "year",
+                      "all"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "driverMode": {
+                "description": "How the desktop app drives the browser for the run. `default` (the\nvalue an omitted `params.driverMode` reads as) lets the app choose.\n",
+                "enum": [
+                  "default",
+                  "extension",
+                  "extension-classic",
+                  "extension-background",
+                  "cdp",
+                  "persistent"
+                ],
+                "type": "string"
+              },
+              "heldMaxRetries": {
+                "description": "Bookkeeping of the posting client: the schedule's own\n`maxRetries` while the client raised it for one retry its Posture\ngranted. Written and removed by that client only; other clients\nleave it out.\n",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "platform": {
+                "description": "The platform a schedule's action runs on. `all` runs it on every\nplatform the action supports; an omitted `params.platform` reads as\n`all`. `tiktok` is accepted for `post` only. Which platforms each\naction accepts is the `x-platforms` map on `ScheduleAction`.\n",
+                "enum": [
+                  "all",
+                  "bluesky",
+                  "github",
+                  "hn",
+                  "layer5",
+                  "linkedin",
+                  "meshery",
+                  "reddit",
+                  "slack",
+                  "x",
+                  "youtube",
+                  "tiktok"
+                ],
+                "type": "string"
+              },
+              "profile": {
+                "description": "Name of the publishing profile the action runs as. A\ncomma-separated list or `all` is accepted only for the actions in\n`x-multi-profile` on `ScheduleAction`. Required unless the action\nis `report`.\n",
+                "maxLength": 255,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "pauseReason": {
+            "description": "Reason for pausing; stored only while `paused` is true and cleared on resume.",
+            "maxLength": 1000,
+            "type": "string"
+          },
+          "paused": {
+            "description": "`true` pauses the schedule so it is never claimed; `false`\nresumes it. Omit to leave the pause unchanged. The server records\n`pausedAt` and `pausedBy`.\n",
+            "type": "boolean"
+          },
+          "posture": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "description": "Optional Posture this schedule runs under, resolved above\nthe profile x platform resolution and below an explicit per-run\nflag. Omit to inherit: the schedule then runs under whatever\nprofile x platform, configuration, environment, account or\ndefault resolves to, exactly as before.\n",
+            "enum": [
+              "cautious",
+              "standard",
+              "brisk"
+            ],
+            "title": "Posture Schema",
+            "type": "string"
+          },
+          "recurrence": {
+            "default": "",
+            "description": "How the schedule repeats once it has run. Empty, `once` and `none`\nmean run once. `hourly` repeats every hour; `daily`, `weekly` and\n`monthly` repeat at the same wall-clock time one calendar day, week\nor month later in the schedule's `timezone`, so a daily schedule\nkeeps its local time across daylight-saving changes. `every:<n>`\nrepeats every `n` minutes (1 to 999999). Occurrences are counted\nfrom `runAt` (else from the current `nextRunAt`); the next due time\nis the first occurrence after the run is released, so missed runs\nare not replayed.\n",
+            "maxLength": 255,
+            "pattern": "^(|once|none|hourly|daily|weekly|monthly|every:[1-9][0-9]{0,5})$",
+            "type": "string"
+          },
+          "retryCount": {
+            "description": "Retries used so far for the current run, for example 0 to re-arm a schedule. Omitted on update, it is kept.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "retryDelayMinutes": {
+            "default": 0,
+            "description": "Minutes to wait before a retry becomes due.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "runAt": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time the schedule first becomes due."
+          },
+          "status": {
+            "description": "The statuses a client may write. `pending` and `scheduled` arm the\nschedule; `cancelled` ends it without deleting it (moving a schedule\ninto `cancelled` needs the Cancel schedule key). Every other\n`ScheduleStatus` value is set by the server as the schedule is\nclaimed and released.\n",
+            "enum": [
+              "pending",
+              "scheduled",
+              "cancelled"
+            ],
+            "type": "string"
+          },
+          "targetId": {
+            "description": "ID of a live resource of `targetType` in the organization. Set together with `targetType` or not at all.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "targetType": {
+            "description": "Type of the resource the schedule acts on (`content_item` or\n`profile` where the server serves them). Stored and checked, but\nthe posting client does not act on it yet: a `post` schedule\nposts every approved, due queue item of its profile and platform\nuntil the client supports a `content_item` target.\n",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_]*$",
+            "type": "string"
+          },
+          "timezone": {
+            "default": "UTC",
+            "description": "IANA time zone name (for example `UTC` or `America/Chicago`) in which\n`daily`, `weekly` and `monthly` recurrences keep their wall-clock\ntime. Instants (`runAt`, `nextRunAt`) are always absolute. The server\nrefuses a name it does not know with 400.\n",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$",
+            "type": "string"
+          },
+          "visibility": {
+            "description": "Visibility of the schedule: `public`, `org`, or `private`.\nDefaults to `public` on creation. Omitted on update, the existing\nvisibility is preserved.\n",
+            "enum": [
+              "public",
+              "org",
+              "private"
+            ],
+            "type": "string"
+          },
+          "workspaceId": {
+            "description": "Workspace to link the schedule to, in the same organization. Omit for no workspace link.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "name"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "description": "Server-returned schedule. A schedule is a job: an action to run, what it\nacts on (`targetType`, `targetId`) and its parameters, when it is due\n(`runAt`, `nextRunAt`, `recurrence` in `timezone`), its retry budget and\nits outcome. Schedules belong to an organization and may be linked to a\nworkspace. A worker takes a schedule through the generic `claim`\nconstruct (`POST /api/claims` with `resourceType` `schedule`), or creates\nand claims one in a single call with `POST /api/schedules/claims`. While the claim is live no other worker\ncan take the schedule, and a claim past its `expiresAt` is stale so the\nschedule is claimable again. Releasing the claim records the run's\noutcome on the schedule in the same transaction (see `status`,\n`lastOutcome` and `lastOutcomeEventId`). The `claim` and the status\nvalues `assigned`, `claimed` and `running` are server-managed; taking the\nclaim sets `running`. Pausing is data, not an operation: a client sets\n`paused` (and optionally `pauseReason`) on create or update, and the\nserver records `pausedAt` and `pausedBy`. Cancelling is data too: a\nclient sets `status` `cancelled`, and the schedule is never claimed\nagain until it is re-armed. Server-managed fields are absent from\nSchedulePayload, so a write that carries one is refused\n(docs/schedule-contract.md).\n",
+        "properties": {
+          "action": {
+            "description": "The command the posting client runs when it holds the schedule's claim, one of `ScheduleAction` (a write refuses any other). A schedule stored before writes were checked may carry another value; the posting client skips such a schedule as invalid.\n",
+            "type": "string"
+          },
+          "claim": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "description": "The schedule's live claim, when one is held. A read-only view of the claim construct; omitted when the schedule is unclaimed.",
+            "properties": {
+              "claimantConnectionId": {
+                "description": "ID of the connection that holds the claim (`connections.id`): the claiming user's own live connection in the organization, for example the connection a desktop client registered for its machine. Always set when the claim is taken; omitted only on a history row whose connection was later purged.\n",
+                "type": "string"
+              },
+              "claimantUserId": {
+                "description": "ID of the user whose session took the claim. Derived from the authenticated session, never client-settable. Omitted only on a history row whose user was later purged.\n",
+                "type": "string"
+              },
+              "claimedAt": {
+                "description": "Time the claim was taken.",
+                "type": "string"
+              },
+              "createdAt": {
+                "description": "Timestamp of claim creation.",
+                "type": "string"
+              },
+              "expiresAt": {
+                "description": "Time the claim lapses unless the holder renews it. Always set by the server; a claim past this time is stale.",
+                "type": "string"
+              },
+              "id": {
+                "description": "Server-generated claim ID.",
+                "type": "string"
+              },
+              "organizationId": {
+                "description": "Owning organization ID. Derived from the authenticated session, never client-settable.",
+                "type": "string"
+              },
+              "outcome": {
+                "description": "What the releaser reported when the claim was released: `completed` when the work behind it finished, `failed` when it was attempted and did not succeed, `cancelled` when it was let go without the work being done (including a release by another member). Omitted while the claim is active and on an expired claim. One of: completed, failed, cancelled.",
+                "type": "string"
+              },
+              "outcomeError": {
+                "description": "Error reported with a `failed` outcome. Omitted otherwise.",
+                "type": "string"
+              },
+              "outcomeEventId": {
+                "description": "ID of the event that records the run behind the outcome (see the event construct). Omitted when none was reported, or when that event was later deleted.\n",
+                "type": "string"
+              },
+              "releasedAt": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Time the claim was released. Null while the claim is active or after it expired."
+              },
+              "releasedBy": {
+                "description": "ID of the user who released the claim. Equal to `claimantUserId` when the holder released it; another member's ID when an authorized member released someone else's hold. Derived from the session; omitted while the claim is not released.\n",
+                "type": "string"
+              },
+              "renewedAt": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Time of the last renewal. Null until the claim is first renewed."
+              },
+              "resourceId": {
+                "description": "ID of the claimed resource.",
+                "type": "string"
+              },
+              "resourceType": {
+                "description": "Type of the claimed resource, the construct name in snake_case, for example `content_item` or `schedule`.",
+                "type": "string"
+              },
+              "status": {
+                "description": "Lifecycle of the claim. `active` while held, `released` once the holder (or a member allowed to release it) lets it go, `expired` once `expiresAt` passed without a renewal or the holding connection was deleted. Expiry is evaluated when the claim is read, so a claim never reads `active` past its `expiresAt`. One of: active, released, expired.",
+                "type": "string"
+              },
+              "updatedAt": {
+                "description": "Timestamp of last claim modification.",
+                "type": "string"
+              }
+            },
+            "readOnly": true,
+            "required": [
+              "id",
+              "organizationId",
+              "resourceType",
+              "resourceId",
+              "status",
+              "claimedAt",
+              "expiresAt",
+              "createdAt",
+              "updatedAt"
+            ],
+            "title": "Claim Schema",
+            "type": "object"
+          },
+          "createdAt": {
+            "description": "Timestamp of schedule creation.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "createdBy": {
+            "description": "ID of the user who owns the schedule: the user whose session created it, until that user is deleted. The schedule then passes to a live admin of the organization, else to another live member; with neither left it is soft-deleted. Server-managed, never client-settable.\n",
+            "readOnly": true,
+            "type": "string"
+          },
+          "createdByClient": {
+            "description": "OAuth client ID of the access token that created the schedule. Provenance only: no approval rule, limit or permission reads it. Server-set from the access token, never client-settable, and never changed by an update. Empty or omitted on a schedule created without an OAuth client.\n",
+            "type": "string"
+          },
+          "deletedAt": {
+            "anyOf": [
+              {
+                "readOnly": true,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Timestamp when the schedule was soft-deleted. Null while live."
+          },
+          "dryRun": {
+            "default": false,
+            "description": "Whether every run is a rehearsal: the posting client walks the action without acting on any platform and records nothing as done, then releases the claim with the rehearsal's outcome and event. A client that runs schedules and cannot rehearse the action never claims a dry-run schedule.\n",
+            "type": "boolean"
+          },
+          "enabled": {
+            "default": true,
+            "description": "Whether the schedule is eligible to run. A disabled schedule is never claimed.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Server-generated schedule ID.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "lastError": {
+            "description": "Error reported by the most recent attempt; empty after a successful one. Server-managed.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "lastOutcome": {
+            "description": "The `outcome` of the claim release that recorded the most recent attempt: `completed`, `failed` or `cancelled`. Kept across a recurring schedule's return to `scheduled`, so it says how the last run went. Omitted before the first release. Server-managed. One of: completed, failed, cancelled.",
+            "type": "string"
+          },
+          "lastOutcomeEventId": {
+            "description": "ID of the event that records the most recent attempt (the `outcomeEventId` its claim release reported; see the event construct), so the run's detail is one read away. Omitted when the release reported none, or when that event was later deleted. Server-managed.\n",
+            "type": "string"
+          },
+          "lastRunAt": {
+            "anyOf": [
+              {
+                "readOnly": true,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time the most recent attempt ended (the release time of its claim). Server-managed."
+          },
+          "maxRetries": {
+            "default": 0,
+            "description": "Maximum retries before the run is marked failed.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Human-readable name for the schedule.",
+            "type": "string"
+          },
+          "nextRunAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Next time the schedule becomes due. Null when it is never due again."
+          },
+          "organizationId": {
+            "description": "Owning organization ID. Derived from the authenticated session, never client-settable.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "params": {
+            "description": "The action's parameters in the typed layout of `ScheduleParams`: the server-assigned `rowNumber`, the `profile`, `platform`, `driverMode`, and the action's own `args`. Stored as one JSON document, so the Go type stays a map. What the schedule acts on belongs in `targetType` and `targetId`, not here.\n",
+            "properties": {
+              "args": {
+                "description": "The action's own options, in camelCase; the posting client maps\neach key to its command's flag (`olderThan` to `--older-than`).\nThis schema is the union of every action's keys; the keys one\naction accepts, and the ones it requires, are the component\n`x-args-schema` names for it on `ScheduleAction`, and a server\nrefuses a key the action does not accept with 400. The run's Posture\nand visibility are not arguments: they are the schedule's `posture`\nand `visibility`.\n",
+                "properties": {
+                  "amplify": {
+                    "description": "A URL `post` amplifies instead of posting the queue. Makes the schedule ad-hoc.",
+                    "type": "string"
+                  },
+                  "apply": {
+                    "description": "For `withdraw`, `reconcile` and `connect`, act instead of previewing.",
+                    "type": "boolean"
+                  },
+                  "connections": {
+                    "description": "File name of a connections export in the desktop app's own data\nfolder, where the app resolves it. A name only: a path (a `/` or\n`\\`, or a leading `.`) is refused, so a write cannot point the app\nat any other file on the computer that runs the schedule.\n",
+                    "type": "string"
+                  },
+                  "exclude": {
+                    "description": "Comma-separated accounts or items the run leaves alone.",
+                    "type": "string"
+                  },
+                  "headless": {
+                    "description": "Run the browser without a window (true) or with one (false). Omitted lets the app choose.",
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "description": "The most people, accounts or results one run acts on. For `follow`, 0 follows the target alone; for `watch`, it is the most results each platform reads, 1 to 100.",
+                    "type": "integer"
+                  },
+                  "lookback": {
+                    "description": "For `analytics`, how many days back to collect.",
+                    "type": "integer"
+                  },
+                  "message": {
+                    "description": "The text `comment` posts on `target` instead of the queued comment. Makes the schedule ad-hoc.",
+                    "type": "string"
+                  },
+                  "olderThan": {
+                    "description": "For `withdraw`, the age in days an invitation must exceed.",
+                    "type": "integer"
+                  },
+                  "page": {
+                    "description": "The page `invite` invites connections to follow.",
+                    "type": "string"
+                  },
+                  "query": {
+                    "description": "The words `watch` searches for. The posting client accepts Lucene syntax.",
+                    "type": "string"
+                  },
+                  "reconcile": {
+                    "description": "For `connect`, reconcile the roster first.",
+                    "type": "boolean"
+                  },
+                  "redditConsent": {
+                    "deprecated": true,
+                    "description": "Deprecated and ignored: it grants nothing and withholds nothing.\nStill accepted so existing clients are not refused, and slated\nfor removal in a later API version. Whether Reddit is read is\ndecided by the Read Reddit permission key (scope `platforms:read`)\nalone; see docs/schedule-contract.md.\n",
+                    "type": "boolean"
+                  },
+                  "sample": {
+                    "description": "How many roster entries `connect` or `reconcile` samples.",
+                    "type": "integer"
+                  },
+                  "sort": {
+                    "description": "The order a `watch` ranks results in. The posting client reads `top`\nor `latest` on every platform, and `latest` when it is left out; its\nReddit and GitHub searches refuse any other value. One of: top, latest.",
+                    "type": "string"
+                  },
+                  "source": {
+                    "description": "Where `invite` finds the people to invite. The client's default is `scrape`.",
+                    "type": "string"
+                  },
+                  "subreddit": {
+                    "description": "For `watch` with `platform` `reddit`, the one subreddit to search, named without the `r/` prefix. A write that sets it with any other platform, or with none, is refused with 400.",
+                    "type": "string"
+                  },
+                  "target": {
+                    "description": "What the action acts on - a channel or thread for `post`, the accounts for `follow`, a post URL for `comment`.",
+                    "type": "string"
+                  },
+                  "verbose": {
+                    "description": "Write a detailed run log.",
+                    "type": "boolean"
+                  },
+                  "window": {
+                    "description": "The time window of a `watch` on `platform` `reddit` that sorts by\n`top`. A write that sets it with any other platform, or without\n`sort` `top`, is refused with 400. One of: hour, day, week, month, year, all.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "driverMode": {
+                "description": "How the desktop app drives the browser for the run. `default` (the\nvalue an omitted `params.driverMode` reads as) lets the app choose. One of: default, extension, extension-classic, extension-background, cdp, persistent.",
+                "type": "string"
+              },
+              "heldMaxRetries": {
+                "description": "Bookkeeping of the posting client while it raised `maxRetries` for one granted retry.",
+                "type": "integer"
+              },
+              "platform": {
+                "description": "The platform a schedule's action runs on. `all` runs it on every\nplatform the action supports; an omitted `params.platform` reads as\n`all`. `tiktok` is accepted for `post` only. Which platforms each\naction accepts is the `x-platforms` map on `ScheduleAction`. One of: all, bluesky, github, hn, layer5, linkedin, meshery, reddit, slack, x, youtube, tiktok.",
+                "type": "string"
+              },
+              "profile": {
+                "description": "Name of the publishing profile the action runs as.",
+                "type": "string"
+              },
+              "rowNumber": {
+                "description": "The schedule's activity number: assigned by the server in the\ncreate transaction (one more than the highest number the\norganization's schedules have used, soft-deleted ones included)\nand unique among the live schedules of the organization. Never\nclient-settable and never changed by an update.\n",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rowNumber"
+            ],
+            "type": "object"
+          },
+          "pauseReason": {
+            "description": "Reason given for pausing the schedule, set with `paused` on create or update. Empty when not paused.",
+            "type": "string"
+          },
+          "pausedAt": {
+            "anyOf": [
+              {
+                "readOnly": true,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time the schedule was paused. Null when the schedule is not paused. Server-managed."
+          },
+          "pausedBy": {
+            "description": "ID of the user who paused the schedule. Omitted when the schedule is not paused, or when that user was later purged. Server-managed.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "posture": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "description": "Optional Posture this schedule runs under, resolved above the\nprofile x platform resolution and below an explicit per-run flag.\nOmitted when the schedule has no override: it then runs under whatever\nprofile x platform, configuration, environment, account or default\nresolves to, exactly as before. Any value outside the Posture\nenum is refused with 400. One of: cautious, standard, brisk.",
+            "title": "Posture Schema",
+            "type": "string"
+          },
+          "recurrence": {
+            "default": "",
+            "description": "How the schedule repeats once it has run. Empty, `once` and `none`\nmean run once. `hourly` repeats every hour; `daily`, `weekly` and\n`monthly` repeat at the same wall-clock time one calendar day, week\nor month later in the schedule's `timezone`, so a daily schedule\nkeeps its local time across daylight-saving changes. `every:<n>`\nrepeats every `n` minutes (1 to 999999). Occurrences are counted\nfrom `runAt` (else from the current `nextRunAt`); the next due time\nis the first occurrence after the run is released, so missed runs\nare not replayed.\n",
+            "type": "string"
+          },
+          "retryCount": {
+            "default": 0,
+            "description": "Attempts already retried for the current run.",
+            "type": "integer"
+          },
+          "retryDelayMinutes": {
+            "default": 0,
+            "description": "Minutes to wait before a retry becomes due.",
+            "type": "integer"
+          },
+          "runAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time the schedule first becomes due."
+          },
+          "status": {
+            "description": "Lifecycle status of a schedule. `pending`: created, not yet\ndue-scheduled. `scheduled`: waiting for its due time. `assigned`:\ndesignated for a particular worker but not yet claimed. `claimed`: a\nworker holds the claim and has not started. `running`: a worker\ntook the claim (the claim sets it) and has not released it; once\nthat claim is stale the schedule is claimable again whatever its\nstored `running`. `retrying`: the last attempt failed and\nanother is due. `completed` and `failed` are terminal for a run-once\nschedule; a recurring schedule returns to `scheduled` when its claim\nis released. `cancelled` is set by a client (it needs the Cancel\nschedule key) or by a run-once release with a `cancelled` outcome; a\ncancelled schedule is never claimed until a client re-arms it with\n`scheduled`. One of: pending, scheduled, assigned, claimed, running, retrying, completed, failed, cancelled.",
+            "type": "string"
+          },
+          "targetId": {
+            "description": "ID of the resource the schedule acts on, of type `targetType`, in the schedule's organization. Set together with `targetType` or not at all.\n",
+            "type": "string"
+          },
+          "targetType": {
+            "description": "Type of the resource the schedule acts on, named the way a claim's\n`resourceType` is (lowercase snake_case construct name, for example\n`content_item` or `profile`). A server verifies the target types it\nserves and refuses others with 400. Set together with `targetId` or\nnot at all.\n",
+            "type": "string"
+          },
+          "timezone": {
+            "default": "UTC",
+            "description": "IANA time zone name (for example `UTC` or `America/Chicago`) in which\n`daily`, `weekly` and `monthly` recurrences keep their wall-clock\ntime. Instants (`runAt`, `nextRunAt`) are always absolute. The server\nrefuses a name it does not know with 400.\n",
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "Timestamp of last schedule modification.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "visibility": {
+            "default": "public",
+            "description": "Visibility of the schedule: `public` (the default) allows completed runs\nto appear on the unauthenticated public activity feed (subject to user\npreferences), `org` restricts visibility to members of the schedule's\norganization, and `private` restricts it to the schedule owner. One of: public, org, private.",
+            "type": "string"
+          },
+          "workspaceId": {
+            "description": "Workspace the schedule is linked to. Omitted when the schedule is not linked to a workspace.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "organizationId",
+          "name",
+          "action",
+          "enabled",
+          "timezone",
+          "status",
+          "retryCount",
+          "maxRetries",
+          "visibility",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "Schedule Schema",
+        "type": "object"
+      }
+    },
+    "getScheduleById": {
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "organizationId": {
+            "description": "Organization the call acts in, by ID (a UUID). When present, the server resolves the session organization from it instead of the caller's selected organization, and runs its membership and permission checks there. A caller who is not a live member of the named organization receives the same 404 as an unknown resource. Omitted, a path or query `orgId` the operation takes names the organization when sent; otherwise the caller's selected organization applies when it is not nil; otherwise the server defaults among the caller's live organizations, using the only one when exactly one qualifies. When the call needs an acting organization and several qualify, an operation that declares the OrganizationSelectionRequired response answers 409 `organization_selection_required`. The resolution order is in docs/mcp-operation-contract.md, the organization selector.",
+            "maxLength": 36,
+            "minLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+            "type": "string"
+          },
+          "scheduleId": {
+            "description": "Schedule ID",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scheduleId"
+        ],
+        "type": "object"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "description": "Server-returned schedule. A schedule is a job: an action to run, what it\nacts on (`targetType`, `targetId`) and its parameters, when it is due\n(`runAt`, `nextRunAt`, `recurrence` in `timezone`), its retry budget and\nits outcome. Schedules belong to an organization and may be linked to a\nworkspace. A worker takes a schedule through the generic `claim`\nconstruct (`POST /api/claims` with `resourceType` `schedule`), or creates\nand claims one in a single call with `POST /api/schedules/claims`. While the claim is live no other worker\ncan take the schedule, and a claim past its `expiresAt` is stale so the\nschedule is claimable again. Releasing the claim records the run's\noutcome on the schedule in the same transaction (see `status`,\n`lastOutcome` and `lastOutcomeEventId`). The `claim` and the status\nvalues `assigned`, `claimed` and `running` are server-managed; taking the\nclaim sets `running`. Pausing is data, not an operation: a client sets\n`paused` (and optionally `pauseReason`) on create or update, and the\nserver records `pausedAt` and `pausedBy`. Cancelling is data too: a\nclient sets `status` `cancelled`, and the schedule is never claimed\nagain until it is re-armed. Server-managed fields are absent from\nSchedulePayload, so a write that carries one is refused\n(docs/schedule-contract.md).\n",
+        "properties": {
+          "action": {
+            "description": "The command the posting client runs when it holds the schedule's claim, one of `ScheduleAction` (a write refuses any other). A schedule stored before writes were checked may carry another value; the posting client skips such a schedule as invalid.\n",
+            "type": "string"
+          },
+          "claim": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "description": "The schedule's live claim, when one is held. A read-only view of the claim construct; omitted when the schedule is unclaimed.",
+            "properties": {
+              "claimantConnectionId": {
+                "description": "ID of the connection that holds the claim (`connections.id`): the claiming user's own live connection in the organization, for example the connection a desktop client registered for its machine. Always set when the claim is taken; omitted only on a history row whose connection was later purged.\n",
+                "type": "string"
+              },
+              "claimantUserId": {
+                "description": "ID of the user whose session took the claim. Derived from the authenticated session, never client-settable. Omitted only on a history row whose user was later purged.\n",
+                "type": "string"
+              },
+              "claimedAt": {
+                "description": "Time the claim was taken.",
+                "type": "string"
+              },
+              "createdAt": {
+                "description": "Timestamp of claim creation.",
+                "type": "string"
+              },
+              "expiresAt": {
+                "description": "Time the claim lapses unless the holder renews it. Always set by the server; a claim past this time is stale.",
+                "type": "string"
+              },
+              "id": {
+                "description": "Server-generated claim ID.",
+                "type": "string"
+              },
+              "organizationId": {
+                "description": "Owning organization ID. Derived from the authenticated session, never client-settable.",
+                "type": "string"
+              },
+              "outcome": {
+                "description": "What the releaser reported when the claim was released: `completed` when the work behind it finished, `failed` when it was attempted and did not succeed, `cancelled` when it was let go without the work being done (including a release by another member). Omitted while the claim is active and on an expired claim. One of: completed, failed, cancelled.",
+                "type": "string"
+              },
+              "outcomeError": {
+                "description": "Error reported with a `failed` outcome. Omitted otherwise.",
+                "type": "string"
+              },
+              "outcomeEventId": {
+                "description": "ID of the event that records the run behind the outcome (see the event construct). Omitted when none was reported, or when that event was later deleted.\n",
+                "type": "string"
+              },
+              "releasedAt": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Time the claim was released. Null while the claim is active or after it expired."
+              },
+              "releasedBy": {
+                "description": "ID of the user who released the claim. Equal to `claimantUserId` when the holder released it; another member's ID when an authorized member released someone else's hold. Derived from the session; omitted while the claim is not released.\n",
+                "type": "string"
+              },
+              "renewedAt": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Time of the last renewal. Null until the claim is first renewed."
+              },
+              "resourceId": {
+                "description": "ID of the claimed resource.",
+                "type": "string"
+              },
+              "resourceType": {
+                "description": "Type of the claimed resource, the construct name in snake_case, for example `content_item` or `schedule`.",
+                "type": "string"
+              },
+              "status": {
+                "description": "Lifecycle of the claim. `active` while held, `released` once the holder (or a member allowed to release it) lets it go, `expired` once `expiresAt` passed without a renewal or the holding connection was deleted. Expiry is evaluated when the claim is read, so a claim never reads `active` past its `expiresAt`. One of: active, released, expired.",
+                "type": "string"
+              },
+              "updatedAt": {
+                "description": "Timestamp of last claim modification.",
+                "type": "string"
+              }
+            },
+            "readOnly": true,
+            "required": [
+              "id",
+              "organizationId",
+              "resourceType",
+              "resourceId",
+              "status",
+              "claimedAt",
+              "expiresAt",
+              "createdAt",
+              "updatedAt"
+            ],
+            "title": "Claim Schema",
+            "type": "object"
+          },
+          "createdAt": {
+            "description": "Timestamp of schedule creation.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "createdBy": {
+            "description": "ID of the user who owns the schedule: the user whose session created it, until that user is deleted. The schedule then passes to a live admin of the organization, else to another live member; with neither left it is soft-deleted. Server-managed, never client-settable.\n",
+            "readOnly": true,
+            "type": "string"
+          },
+          "createdByClient": {
+            "description": "OAuth client ID of the access token that created the schedule. Provenance only: no approval rule, limit or permission reads it. Server-set from the access token, never client-settable, and never changed by an update. Empty or omitted on a schedule created without an OAuth client.\n",
+            "type": "string"
+          },
+          "deletedAt": {
+            "anyOf": [
+              {
+                "readOnly": true,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Timestamp when the schedule was soft-deleted. Null while live."
+          },
+          "dryRun": {
+            "default": false,
+            "description": "Whether every run is a rehearsal: the posting client walks the action without acting on any platform and records nothing as done, then releases the claim with the rehearsal's outcome and event. A client that runs schedules and cannot rehearse the action never claims a dry-run schedule.\n",
+            "type": "boolean"
+          },
+          "enabled": {
+            "default": true,
+            "description": "Whether the schedule is eligible to run. A disabled schedule is never claimed.",
+            "type": "boolean"
+          },
+          "id": {
+            "description": "Server-generated schedule ID.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "lastError": {
+            "description": "Error reported by the most recent attempt; empty after a successful one. Server-managed.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "lastOutcome": {
+            "description": "The `outcome` of the claim release that recorded the most recent attempt: `completed`, `failed` or `cancelled`. Kept across a recurring schedule's return to `scheduled`, so it says how the last run went. Omitted before the first release. Server-managed. One of: completed, failed, cancelled.",
+            "type": "string"
+          },
+          "lastOutcomeEventId": {
+            "description": "ID of the event that records the most recent attempt (the `outcomeEventId` its claim release reported; see the event construct), so the run's detail is one read away. Omitted when the release reported none, or when that event was later deleted. Server-managed.\n",
+            "type": "string"
+          },
+          "lastRunAt": {
+            "anyOf": [
+              {
+                "readOnly": true,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time the most recent attempt ended (the release time of its claim). Server-managed."
+          },
+          "maxRetries": {
+            "default": 0,
+            "description": "Maximum retries before the run is marked failed.",
+            "type": "integer"
+          },
+          "name": {
+            "description": "Human-readable name for the schedule.",
+            "type": "string"
+          },
+          "nextRunAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Next time the schedule becomes due. Null when it is never due again."
+          },
+          "organizationId": {
+            "description": "Owning organization ID. Derived from the authenticated session, never client-settable.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "params": {
+            "description": "The action's parameters in the typed layout of `ScheduleParams`: the server-assigned `rowNumber`, the `profile`, `platform`, `driverMode`, and the action's own `args`. Stored as one JSON document, so the Go type stays a map. What the schedule acts on belongs in `targetType` and `targetId`, not here.\n",
+            "properties": {
+              "args": {
+                "description": "The action's own options, in camelCase; the posting client maps\neach key to its command's flag (`olderThan` to `--older-than`).\nThis schema is the union of every action's keys; the keys one\naction accepts, and the ones it requires, are the component\n`x-args-schema` names for it on `ScheduleAction`, and a server\nrefuses a key the action does not accept with 400. The run's Posture\nand visibility are not arguments: they are the schedule's `posture`\nand `visibility`.\n",
+                "properties": {
+                  "amplify": {
+                    "description": "A URL `post` amplifies instead of posting the queue. Makes the schedule ad-hoc.",
+                    "type": "string"
+                  },
+                  "apply": {
+                    "description": "For `withdraw`, `reconcile` and `connect`, act instead of previewing.",
+                    "type": "boolean"
+                  },
+                  "connections": {
+                    "description": "File name of a connections export in the desktop app's own data\nfolder, where the app resolves it. A name only: a path (a `/` or\n`\\`, or a leading `.`) is refused, so a write cannot point the app\nat any other file on the computer that runs the schedule.\n",
+                    "type": "string"
+                  },
+                  "exclude": {
+                    "description": "Comma-separated accounts or items the run leaves alone.",
+                    "type": "string"
+                  },
+                  "headless": {
+                    "description": "Run the browser without a window (true) or with one (false). Omitted lets the app choose.",
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "description": "The most people, accounts or results one run acts on. For `follow`, 0 follows the target alone; for `watch`, it is the most results each platform reads, 1 to 100.",
+                    "type": "integer"
+                  },
+                  "lookback": {
+                    "description": "For `analytics`, how many days back to collect.",
+                    "type": "integer"
+                  },
+                  "message": {
+                    "description": "The text `comment` posts on `target` instead of the queued comment. Makes the schedule ad-hoc.",
+                    "type": "string"
+                  },
+                  "olderThan": {
+                    "description": "For `withdraw`, the age in days an invitation must exceed.",
+                    "type": "integer"
+                  },
+                  "page": {
+                    "description": "The page `invite` invites connections to follow.",
+                    "type": "string"
+                  },
+                  "query": {
+                    "description": "The words `watch` searches for. The posting client accepts Lucene syntax.",
+                    "type": "string"
+                  },
+                  "reconcile": {
+                    "description": "For `connect`, reconcile the roster first.",
+                    "type": "boolean"
+                  },
+                  "redditConsent": {
+                    "deprecated": true,
+                    "description": "Deprecated and ignored: it grants nothing and withholds nothing.\nStill accepted so existing clients are not refused, and slated\nfor removal in a later API version. Whether Reddit is read is\ndecided by the Read Reddit permission key (scope `platforms:read`)\nalone; see docs/schedule-contract.md.\n",
+                    "type": "boolean"
+                  },
+                  "sample": {
+                    "description": "How many roster entries `connect` or `reconcile` samples.",
+                    "type": "integer"
+                  },
+                  "sort": {
+                    "description": "The order a `watch` ranks results in. The posting client reads `top`\nor `latest` on every platform, and `latest` when it is left out; its\nReddit and GitHub searches refuse any other value. One of: top, latest.",
+                    "type": "string"
+                  },
+                  "source": {
+                    "description": "Where `invite` finds the people to invite. The client's default is `scrape`.",
+                    "type": "string"
+                  },
+                  "subreddit": {
+                    "description": "For `watch` with `platform` `reddit`, the one subreddit to search, named without the `r/` prefix. A write that sets it with any other platform, or with none, is refused with 400.",
+                    "type": "string"
+                  },
+                  "target": {
+                    "description": "What the action acts on - a channel or thread for `post`, the accounts for `follow`, a post URL for `comment`.",
+                    "type": "string"
+                  },
+                  "verbose": {
+                    "description": "Write a detailed run log.",
+                    "type": "boolean"
+                  },
+                  "window": {
+                    "description": "The time window of a `watch` on `platform` `reddit` that sorts by\n`top`. A write that sets it with any other platform, or without\n`sort` `top`, is refused with 400. One of: hour, day, week, month, year, all.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "driverMode": {
+                "description": "How the desktop app drives the browser for the run. `default` (the\nvalue an omitted `params.driverMode` reads as) lets the app choose. One of: default, extension, extension-classic, extension-background, cdp, persistent.",
+                "type": "string"
+              },
+              "heldMaxRetries": {
+                "description": "Bookkeeping of the posting client while it raised `maxRetries` for one granted retry.",
+                "type": "integer"
+              },
+              "platform": {
+                "description": "The platform a schedule's action runs on. `all` runs it on every\nplatform the action supports; an omitted `params.platform` reads as\n`all`. `tiktok` is accepted for `post` only. Which platforms each\naction accepts is the `x-platforms` map on `ScheduleAction`. One of: all, bluesky, github, hn, layer5, linkedin, meshery, reddit, slack, x, youtube, tiktok.",
+                "type": "string"
+              },
+              "profile": {
+                "description": "Name of the publishing profile the action runs as.",
+                "type": "string"
+              },
+              "rowNumber": {
+                "description": "The schedule's activity number: assigned by the server in the\ncreate transaction (one more than the highest number the\norganization's schedules have used, soft-deleted ones included)\nand unique among the live schedules of the organization. Never\nclient-settable and never changed by an update.\n",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rowNumber"
+            ],
+            "type": "object"
+          },
+          "pauseReason": {
+            "description": "Reason given for pausing the schedule, set with `paused` on create or update. Empty when not paused.",
+            "type": "string"
+          },
+          "pausedAt": {
+            "anyOf": [
+              {
+                "readOnly": true,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time the schedule was paused. Null when the schedule is not paused. Server-managed."
+          },
+          "pausedBy": {
+            "description": "ID of the user who paused the schedule. Omitted when the schedule is not paused, or when that user was later purged. Server-managed.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "posture": {
+            "$schema": "http://json-schema.org/draft-07/schema#",
+            "description": "Optional Posture this schedule runs under, resolved above the\nprofile x platform resolution and below an explicit per-run flag.\nOmitted when the schedule has no override: it then runs under whatever\nprofile x platform, configuration, environment, account or default\nresolves to, exactly as before. Any value outside the Posture\nenum is refused with 400. One of: cautious, standard, brisk.",
+            "title": "Posture Schema",
+            "type": "string"
+          },
+          "recurrence": {
+            "default": "",
+            "description": "How the schedule repeats once it has run. Empty, `once` and `none`\nmean run once. `hourly` repeats every hour; `daily`, `weekly` and\n`monthly` repeat at the same wall-clock time one calendar day, week\nor month later in the schedule's `timezone`, so a daily schedule\nkeeps its local time across daylight-saving changes. `every:<n>`\nrepeats every `n` minutes (1 to 999999). Occurrences are counted\nfrom `runAt` (else from the current `nextRunAt`); the next due time\nis the first occurrence after the run is released, so missed runs\nare not replayed.\n",
+            "type": "string"
+          },
+          "retryCount": {
+            "default": 0,
+            "description": "Attempts already retried for the current run.",
+            "type": "integer"
+          },
+          "retryDelayMinutes": {
+            "default": 0,
+            "description": "Minutes to wait before a retry becomes due.",
+            "type": "integer"
+          },
+          "runAt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Time the schedule first becomes due."
+          },
+          "status": {
+            "description": "Lifecycle status of a schedule. `pending`: created, not yet\ndue-scheduled. `scheduled`: waiting for its due time. `assigned`:\ndesignated for a particular worker but not yet claimed. `claimed`: a\nworker holds the claim and has not started. `running`: a worker\ntook the claim (the claim sets it) and has not released it; once\nthat claim is stale the schedule is claimable again whatever its\nstored `running`. `retrying`: the last attempt failed and\nanother is due. `completed` and `failed` are terminal for a run-once\nschedule; a recurring schedule returns to `scheduled` when its claim\nis released. `cancelled` is set by a client (it needs the Cancel\nschedule key) or by a run-once release with a `cancelled` outcome; a\ncancelled schedule is never claimed until a client re-arms it with\n`scheduled`. One of: pending, scheduled, assigned, claimed, running, retrying, completed, failed, cancelled.",
+            "type": "string"
+          },
+          "targetId": {
+            "description": "ID of the resource the schedule acts on, of type `targetType`, in the schedule's organization. Set together with `targetType` or not at all.\n",
+            "type": "string"
+          },
+          "targetType": {
+            "description": "Type of the resource the schedule acts on, named the way a claim's\n`resourceType` is (lowercase snake_case construct name, for example\n`content_item` or `profile`). A server verifies the target types it\nserves and refuses others with 400. Set together with `targetId` or\nnot at all.\n",
+            "type": "string"
+          },
+          "timezone": {
+            "default": "UTC",
+            "description": "IANA time zone name (for example `UTC` or `America/Chicago`) in which\n`daily`, `weekly` and `monthly` recurrences keep their wall-clock\ntime. Instants (`runAt`, `nextRunAt`) are always absolute. The server\nrefuses a name it does not know with 400.\n",
+            "type": "string"
+          },
+          "updatedAt": {
+            "description": "Timestamp of last schedule modification.",
+            "readOnly": true,
+            "type": "string"
+          },
+          "visibility": {
+            "default": "public",
+            "description": "Visibility of the schedule: `public` (the default) allows completed runs\nto appear on the unauthenticated public activity feed (subject to user\npreferences), `org` restricts visibility to members of the schedule's\norganization, and `private` restricts it to the schedule owner. One of: public, org, private.",
+            "type": "string"
+          },
+          "workspaceId": {
+            "description": "Workspace the schedule is linked to. Omitted when the schedule is not linked to a workspace.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "organizationId",
+          "name",
+          "action",
+          "enabled",
+          "timezone",
+          "status",
+          "retryCount",
+          "maxRetries",
+          "visibility",
+          "createdAt",
+          "updatedAt"
+        ],
+        "title": "Schedule Schema",
+        "type": "object"
+      }
+    }
+  }
+}

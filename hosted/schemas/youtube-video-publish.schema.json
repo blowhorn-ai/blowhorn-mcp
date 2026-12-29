@@ -1,0 +1,303 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mcp.blowhorn.ai/schemas/youtube-video-publish.schema.json",
+  "title": "YouTubeVideoPublish",
+  "description": "The YouTube video publish flow through the hosted MCP server (blowhorn-mcp#85), as data. `request` is what the caller asks for (the issue's inputs: the YouTube connection, title, description, privacy, and the uploaded video's facts). `reads` are the answers of the read tools the flow resolves from. `plan` is the ordered list of calls scripts/youtube-video-publish.js builds from them, or the named skip or refusal instead. Each call's `arguments` are held to that tool's input schema in youtube-video-publish-tools.schema.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "request",
+    "reads"
+  ],
+  "properties": {
+    "request": {
+      "$ref": "#/$defs/request"
+    },
+    "reads": {
+      "$ref": "#/$defs/reads"
+    },
+    "plan": {
+      "$ref": "#/$defs/plan"
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "video",
+        "idempotencyKeys"
+      ],
+      "properties": {
+        "organizationId": {
+          "$ref": "#/$defs/uuid"
+        },
+        "connectionId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The YouTube connection to post to. Omitted, the account's single connected YouTube connection is used."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "The YouTube title. YouTube allows at most 100 characters; the content item's data.title allows 300."
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 5000,
+          "description": "The YouTube description, sent as data.message_text. YouTube allows at most 5000 characters."
+        },
+        "privacy": {
+          "type": "string",
+          "enum": [
+            "private",
+            "unlisted",
+            "public"
+          ],
+          "description": "Sent as data.extra.Visibility. Omitted, the flow uses unlisted, never public."
+        },
+        "markReady": {
+          "type": "boolean",
+          "description": "Sets data.approved. Default false: the item stays a draft that never posts until the person marks it ready."
+        },
+        "rehearse": {
+          "type": "boolean",
+          "description": "Sets dryRun on the post schedule. Default true: the schedule rehearses and acts on no platform."
+        },
+        "runAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the post schedule becomes due. Omitted, the schedule runs as soon as a desktop app picks it up."
+        },
+        "video": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "contentType",
+            "bytes",
+            "sha256"
+          ],
+          "properties": {
+            "contentType": {
+              "type": "string",
+              "enum": [
+                "video/mp4",
+                "video/quicktime",
+                "video/webm"
+              ]
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "sha256": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "locationStripped": {
+              "type": "boolean",
+              "description": "Default false, as createMediaAsset asks when location metadata was not removed."
+            }
+          }
+        },
+        "driveConnectionId": {
+          "$ref": "#/$defs/uuid",
+          "description": "The Google Drive connection that stores the upload, when the caller has several."
+        },
+        "idempotencyKeys": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "insertContentItem",
+            "createSchedule"
+          ],
+          "properties": {
+            "insertContentItem": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "createSchedule": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            }
+          }
+        }
+      }
+    },
+    "reads": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connections",
+        "mappings",
+        "profiles",
+        "quota"
+      ],
+      "properties": {
+        "connections": {
+          "type": "object",
+          "description": "The getConnections answer for kind [\"youtube\"]."
+        },
+        "mappings": {
+          "type": "object",
+          "description": "The getProfileConnectionMappings answer."
+        },
+        "profiles": {
+          "type": "object",
+          "description": "The getProfiles answer."
+        },
+        "quota": {
+          "type": "object",
+          "description": "The getMediaAssetQuota answer."
+        }
+      }
+    },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "type": "string",
+          "enum": [
+            "ready",
+            "skip",
+            "refused"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why the flow is skipped or refused."
+        },
+        "resolved": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "connectionId",
+            "profileId",
+            "profileName",
+            "privacy"
+          ],
+          "properties": {
+            "connectionId": {
+              "type": "string"
+            },
+            "profileId": {
+              "type": "string"
+            },
+            "profileName": {
+              "type": "string"
+            },
+            "privacy": {
+              "type": "string",
+              "enum": [
+                "private",
+                "unlisted",
+                "public"
+              ]
+            },
+            "driveConnectionId": {
+              "type": "string"
+            }
+          }
+        },
+        "calls": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "step",
+              "tool",
+              "arguments"
+            ],
+            "properties": {
+              "step": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string",
+                "enum": [
+                  "getConnections",
+                  "getProfileConnectionMappings",
+                  "getProfiles",
+                  "getMediaAssetQuota",
+                  "createMediaAsset",
+                  "completeMediaAsset",
+                  "insertContentItem",
+                  "getContentItem",
+                  "createSchedule",
+                  "getScheduleById"
+                ]
+              },
+              "arguments": {
+                "type": "object"
+              },
+              "binds": {
+                "type": "object",
+                "description": "Arguments filled from an earlier answer: argument name to the placeholder it carries.",
+                "additionalProperties": {
+                  "type": "string",
+                  "enum": [
+                    "$mediaAssetId",
+                    "$contentItemId",
+                    "$scheduleId"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "ready"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "resolved",
+              "calls"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "skip",
+                  "refused"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "reason"
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

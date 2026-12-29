@@ -1,0 +1,138 @@
+{
+  "$comment": "Fixture reads for the YouTube video publish flow (blowhorn-mcp#85), shaped like the served answers of getConnections, getProfileConnectionMappings, getProfiles and getMediaAssetQuota at Cloud production-v1.0.431. Ids are made up. withYouTube is an account with one connected YouTube channel; noYouTube is the hosted MCP test account as recorded on #85 on 2026-12-21 (a Google Drive connection and a blog connection, no YouTube).",
+  "request": {
+    "title": "Launch day walkthrough",
+    "description": "A short walkthrough of the launch.",
+    "video": {
+      "contentType": "video/mp4",
+      "bytes": 1048576,
+      "sha256": "a3f1c2d4e5b60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90",
+      "name": "launch-day.mp4",
+      "locationStripped": false
+    },
+    "idempotencyKeys": {
+      "insertContentItem": "yt-fixture-insert-0001",
+      "createSchedule": "yt-fixture-schedule-0001"
+    }
+  },
+  "withYouTube": {
+    "connections": {
+      "connections": [
+        {
+          "id": "c0ffee00-0000-4000-8000-000000000001",
+          "kind": "gdrive",
+          "name": "Drive",
+          "status": "connected",
+          "type": "storage"
+        },
+        {
+          "id": "c0ffee00-0000-4000-8000-000000000002",
+          "kind": "youtube",
+          "name": "Launch channel",
+          "status": "connected",
+          "type": "platform"
+        }
+      ],
+      "totalCount": 2
+    },
+    "mappings": {
+      "mappings": [
+        {
+          "id": "3a000000-0000-4000-8000-000000000001",
+          "profileId": "09f06380-ef9e-40d8-a55f-96f50d802fb4",
+          "connectionId": "c0ffee00-0000-4000-8000-000000000002"
+        }
+      ],
+      "page": 0,
+      "pageSize": 50,
+      "totalCount": 1
+    },
+    "profiles": {
+      "profiles": [
+        {
+          "id": "09f06380-ef9e-40d8-a55f-96f50d802fb4",
+          "name": "Launch team"
+        }
+      ],
+      "page": 0,
+      "pageSize": 50,
+      "totalCount": 1
+    },
+    "quota": {
+      "backends": [
+        "gdrive"
+      ],
+      "contentTypes": [
+        "image/png",
+        "image/jpeg",
+        "video/mp4",
+        "video/quicktime",
+        "video/webm"
+      ],
+      "driveConnections": [
+        {
+          "id": "02eac7ba-4a63-438a-ac1d-0554a4e92257",
+          "name": "Drive"
+        }
+      ],
+      "maxVideoBytes": 5368709120
+    }
+  },
+  "noYouTube": {
+    "connections": {
+      "connections": [
+        {
+          "id": "02eac7ba-4a63-438a-ac1d-0554a4e92257",
+          "kind": "gdrive",
+          "name": "Drive",
+          "status": "connected",
+          "type": "storage"
+        },
+        {
+          "id": "b1060000-0000-4000-8000-000000000001",
+          "kind": "blog",
+          "name": "Blowhorn blog",
+          "status": "registered",
+          "type": "platform"
+        }
+      ],
+      "totalCount": 2
+    },
+    "mappings": {
+      "mappings": [],
+      "page": 0,
+      "pageSize": 50,
+      "totalCount": 0
+    },
+    "profiles": {
+      "profiles": [
+        {
+          "id": "09f06380-ef9e-40d8-a55f-96f50d802fb4",
+          "name": "Launch team"
+        }
+      ],
+      "page": 0,
+      "pageSize": 50,
+      "totalCount": 1
+    },
+    "quota": {
+      "backends": [
+        "gdrive"
+      ],
+      "contentTypes": [
+        "image/png",
+        "image/jpeg",
+        "video/mp4",
+        "video/quicktime",
+        "video/webm"
+      ],
+      "driveConnections": [
+        {
+          "id": "02eac7ba-4a63-438a-ac1d-0554a4e92257",
+          "name": "Drive"
+        }
+      ],
+      "maxVideoBytes": 5368709120
+    }
+  }
+}
