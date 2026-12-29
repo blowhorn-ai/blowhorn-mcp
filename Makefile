@@ -174,11 +174,14 @@ release: check
 	@! git rev-parse -q --verify "refs/tags/$(TAG)" >/dev/null || { echo "release: tag $(TAG) already exists; bump the version in package.json and run make generate"; exit 1; }
 	gh release create "$(TAG)" --repo $(REPO) --target "$$(git rev-parse HEAD)" --title "$(TAG)" --generate-notes
 
-# MIN_CLOUD_VERSION is required for publish and cut-release, including
-# under make -n, so a release cannot start without the Cloud floor.
+# Validate during Makefile parsing so the release prerequisite cannot start,
+# even with make -j or -n. Match the format checked by publish.yml.
 ifneq ($(filter publish cut-release,$(MAKECMDGOALS)),)
   ifeq ($(strip $(MIN_CLOUD_VERSION)),)
     $(error MIN_CLOUD_VERSION is not set. Pass the minimum production Cloud version, e.g. make publish MIN_CLOUD_VERSION=1.0.394 (production-v1.0.394 is also fine); there is no default)
+  else ifneq ($(MIN_CLOUD_VERSION),$(shell \
+    printf '%s' '$(subst ','"'"',$(MIN_CLOUD_VERSION))' | LC_ALL=C grep -Ex '(production-v)?[0-9]+\.[0-9]+\.[0-9]+'))
+    $(error MIN_CLOUD_VERSION must be X.Y.Z or production-vX.Y.Z)
   endif
 endif
 

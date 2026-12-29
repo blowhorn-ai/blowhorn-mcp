@@ -124,7 +124,8 @@ can publish.
    That runs `make release` (check, refuse a dirty tree or an existing tag,
    create tag `vX.Y.Z` and its GitHub release with `gh`), then starts
    `publish.yml` with `version` and `min_cloud_version`. It waits for the
-   exact run ID returned by GitHub. `MIN_CLOUD_VERSION` is required; there is no default.
+   exact run ID returned by GitHub. Before creating a release or tag,
+   it checks that `MIN_CLOUD_VERSION` uses the required `X.Y.Z` or `production-vX.Y.Z` format.
    Staging takes no minimum: its version is a label that orders no builds,
    so the signed-in smoke checks what staging's `tools/list` serves instead.
 6. Follow the run in the URL printed by `make cut-release`. If you start it
