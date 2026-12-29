@@ -321,3 +321,34 @@ test("scripts/check-deployment.js fails a Worker that answers the root with the 
     `POST / WWW-Authenticate is "", want resource_metadata="https://mcp.blowhorn.ai${PRM}"`,
   ]);
 });
+
+// Capture native fetch before the Worker tests install their mocks.
+const nativeFetch = globalThis.fetch;
+for (const sendHeaders of [false, true]) {
+  const stall = sendHeaders ? "mid-body" : "before headers";
+  test("scripts/check-deployment.js times out when metadata stalls " + stall, { timeout: 4000 }, async (t) => {
+    const { createServer } = await import("node:http");
+    const { check } = await import("../scripts/check-deployment.js");
+    const metadata = "/.well-known/oauth-protected-resource";
+    let stalledPath;
+    const server = createServer((req, res) => {
+      if (req.url === "/healthz") return res.end("ok");
+      stalledPath = req.url;
+      if (sendHeaders) {
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.write("{");
+      }
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => {
+      server.close();
+      server.closeAllConnections();
+    });
+
+    const base = "http://127.0.0.1:" + server.address().port;
+    await assert.rejects(check("staging", base, nativeFetch, 750), {
+      message: "GET " + metadata + " timed out after 750 ms",
+    });
+    assert.strictEqual(stalledPath, metadata);
+  });
+}
