@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: Apache-2.0
 /*
- * After `gh workflow run publish.yml`, wait until that version's run
- * finishes and exit 0 only when it succeeded. Used by make cut-release
- * before the local hosted-smoke-login gate.
+ * Wait for the exact publish.yml run returned by the workflow dispatch.
+ * Used by make cut-release before the optional local hosted-smoke-login.
  *
- *   node hosted/scripts/wait-for-publish-workflow.js --repo blowhorn-ai/blowhorn-mcp --version 1.2.0
+ *   node hosted/scripts/wait-for-publish-workflow.js --repo blowhorn-ai/blowhorn-mcp --run-id 123456
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -13,112 +12,90 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const execFileAsync = promisify(execFile);
+const RUN_ID = /^[1-9]\d*$/;
 
 export function parseArgs(argv) {
-  const out = { repo: "blowhorn-ai/blowhorn-mcp", version: undefined, since: undefined, timeoutMs: 45 * 60 * 1000, intervalMs: 10_000 };
+  const out = { repo: "blowhorn-ai/blowhorn-mcp", runId: undefined, timeoutMs: 45 * 60 * 1000, intervalMs: 10_000 };
   for (let i = 0; i < argv.length; i++) {
-    const a = argv[i];
-    if (a === "--repo") out.repo = argv[++i];
-    else if (a === "--version") out.version = argv[++i];
-    else if (a === "--since") out.since = argv[++i];
-    else if (a === "--timeout-ms") out.timeoutMs = Number(argv[++i]);
-    else if (a === "--interval-ms") out.intervalMs = Number(argv[++i]);
-    else return { error: `unknown argument: ${a}` };
+    const arg = argv[i];
+    const value = argv[++i];
+    if (!value || value.startsWith("--")) return { error: `missing value for ${arg}` };
+    if (arg === "--repo") out.repo = value;
+    else if (arg === "--run-id") out.runId = value;
+    else if (arg === "--timeout-ms") out.timeoutMs = Number(value);
+    else if (arg === "--interval-ms") out.intervalMs = Number(value);
+    else return { error: `unknown argument: ${arg}` };
   }
-  if (!out.version || !/^\d+\.\d+\.\d+$/.test(out.version)) {
-    return { error: "version must be plain X.Y.Z (--version)" };
+  if (!RUN_ID.test(out.runId)) return { error: "--run-id must be a positive workflow run ID" };
+  for (const [flag, value] of [["--timeout-ms", out.timeoutMs], ["--interval-ms", out.intervalMs]]) {
+    if (!Number.isSafeInteger(value) || value < 1 || value > 2_147_483_647) {
+      return { error: `${flag} must be a positive integer no greater than 2147483647` };
+    }
   }
   return out;
 }
 
-/**
- * Prefer a run whose title names this version; otherwise the newest run
- * created at or after `since` (with a one-minute skew). Dispatch inputs are
- * not in `gh run list`, so `since` is how cut-release binds to the run it
- * just started.
- */
-export function pickRun(runs, { version, since } = {}) {
-  let list = [...(runs || [])];
-  if (since) {
-    const t = Date.parse(since) - 60_000;
-    list = list.filter((r) => Date.parse(r.createdAt || 0) >= t);
-  }
-  const named = version
-    ? list.filter((r) => `${r.displayTitle || ""} ${r.name || ""}`.includes(version) || `${r.displayTitle || ""}`.includes(`v${version}`))
-    : [];
-  const pool = named.length ? named : list;
-  if (!pool.length) return null;
-  pool.sort((a, b) => Date.parse(b.createdAt || 0) - Date.parse(a.createdAt || 0));
-  return pool[0];
-}
-
-export function runIsDone(run) {
-  const status = (run && run.status) || "";
-  return status === "completed";
-}
-
-export function runSucceeded(run) {
-  return runIsDone(run) && (run.conclusion === "success");
-}
-
-async function ghJson(args, { exec = execFileAsync } = {}) {
-  const { stdout } = await exec("gh", args, { encoding: "utf8" });
-  return JSON.parse(stdout);
-}
-
 export async function waitForPublishWorkflow({
   repo,
-  version,
-  since,
+  runId,
   timeoutMs,
   intervalMs,
   exec = execFileAsync,
-  sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   now = () => Date.now(),
-  write = (l) => process.stdout.write(`${l}\n`),
-} = {}) {
+  write = (line) => process.stdout.write(`${line}\n`),
+}) {
   const deadline = now() + timeoutMs;
-  const listArgs = [
-    "run", "list",
-    "--repo", repo,
-    "--workflow", "publish.yml",
-    "--limit", "20",
-    "--json", "databaseId,status,conclusion,displayTitle,name,createdAt,url",
-  ];
-  let run;
-  while (now() < deadline) {
-    const runs = await ghJson(listArgs, { exec });
-    run = pickRun(runs, { version, since });
-    if (run && runIsDone(run)) break;
-    if (run) write(`publish.yml ${run.url || run.databaseId} is ${run.status}; waiting`);
-    else write(`waiting for publish.yml for v${version} to appear`);
-    await sleep(intervalMs);
+  const endpoint = `repos/${repo}/actions/runs/${runId}`;
+  const url = `https://github.com/${repo}/actions/runs/${runId}`;
+
+  for (let remaining = deadline - now(); remaining > 0; remaining = deadline - now()) {
+    let run;
+    try {
+      const { stdout } = await exec("gh", ["api", endpoint], { encoding: "utf8", timeout: remaining });
+      run = JSON.parse(stdout);
+    } catch (error) {
+      if (error.killed && now() >= deadline) break;
+      // A newly dispatched run may take time to be readable by ID.
+      if (!/\bHTTP 404\b/.test(error.stderr ?? "")) throw error;
+    }
+
+    if (run) {
+      if (String(run.id) !== runId) throw new Error(`GitHub returned the wrong run for ${url}`);
+      if (run.status === "completed") {
+        if (run.conclusion === "success") {
+          write(`publish.yml succeeded: ${url}`);
+          return 0;
+        }
+        write(`publish.yml ${url} concluded ${run.conclusion}; the release is failed and must be fixed. Do not recut the published version.`);
+        return 1;
+      }
+      write(`publish.yml ${url} is ${run.status}; waiting`);
+    } else {
+      write(`waiting for publish.yml ${url} to appear`);
+    }
+    const delay = Math.min(intervalMs, deadline - now());
+    if (delay > 0) await sleep(delay);
   }
-  if (!run) {
-    write(`timed out waiting for publish.yml for v${version}`);
-    return 1;
-  }
-  if (!runIsDone(run)) {
-    write(`timed out waiting for publish.yml ${run.url || run.databaseId} to finish`);
-    return 1;
-  }
-  if (!runSucceeded(run)) {
-    write(`publish.yml ${run.url || run.databaseId} concluded ${run.conclusion || run.status}; the release is failed and must be fixed. Do not recut the published version.`);
-    return 1;
-  }
-  write(`publish.yml succeeded: ${run.url || run.databaseId}`);
-  return 0;
+
+  write(`timed out waiting for publish.yml ${url} to finish`);
+  return 1;
 }
 
-async function main(argv = process.argv.slice(2)) {
-  const parsed = parseArgs(argv);
+async function main() {
+  const parsed = parseArgs(process.argv.slice(2));
   if (parsed.error) {
-    process.stderr.write(`${parsed.error}\n`);
-    process.exit(1);
+    console.error(parsed.error);
+    return 1;
   }
-  process.exit(await waitForPublishWorkflow(parsed));
+  try {
+    return await waitForPublishWorkflow(parsed);
+  } catch (error) {
+    console.error(`Could not check publish.yml run ${parsed.runId}: ${error.message}`);
+    return 1;
+  }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await main();
+  process.exitCode = await main();
 }

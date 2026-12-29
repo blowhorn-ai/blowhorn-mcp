@@ -182,6 +182,17 @@ ifneq ($(filter publish cut-release,$(MAKECMDGOALS)),)
   endif
 endif
 
+# This API version returns the ID from the dispatch itself.
+define DISPATCH_PUBLISH
+run_id=$$(gh api --method POST -H 'X-GitHub-Api-Version: 2026-03-10' \
+	"repos/$(REPO)/actions/workflows/publish.yml/dispatches" -f ref=master \
+	-f "inputs[version]=$(VERSION)" -f "inputs[min_cloud_version]=$(MIN_CLOUD_VERSION)" \
+	--jq '.workflow_run_id // empty') || exit $$?; \
+case "$$run_id" in ''|0*|*[!0-9]*) \
+	echo "publish: GitHub did not return a workflow run ID. Check Actions before dispatching again." >&2; exit 1 ;; \
+esac
+endef
+
 ## publish: start publish.yml for $(VERSION) (needs the $(TAG) release).
 ## That workflow publishes npm and the MCP Registry, deploys the hosted
 ## gateway to production and staging, checks Cloud's version against
@@ -191,8 +202,8 @@ endif
 ## MIN_CLOUD_VERSION is required.
 publish:
 	$(REQUIRE_PLAIN_VERSION)
-	gh workflow run publish.yml --repo $(REPO) --ref master -f version=$(VERSION) -f min_cloud_version=$(MIN_CLOUD_VERSION)
-	@echo "publish: started; follow it with: gh run watch --repo $(REPO)"
+	@$(DISPATCH_PUBLISH); \
+	echo "publish: started; follow it with: gh run watch $$run_id --repo $(REPO)"
 
 ## cut-release: tag and create the GitHub release, start publish.yml, and
 ## wait for it (npm, registry, both deploys, Cloud floor, and hosted smoke).
@@ -200,6 +211,5 @@ publish:
 ## means the release is failed and must be fixed; do not recut the published
 ## version. MIN_CLOUD_VERSION is required.
 cut-release: release
-	@started=$$(date -u +%Y-%m-%dT%H:%M:%SZ); \
-	"$(MAKE)" publish VERSION=$(VERSION) MIN_CLOUD_VERSION=$(MIN_CLOUD_VERSION) && \
-	node hosted/scripts/wait-for-publish-workflow.js --repo $(REPO) --version $(VERSION) --since $$started
+	@$(DISPATCH_PUBLISH); \
+	node hosted/scripts/wait-for-publish-workflow.js --repo "$(REPO)" --run-id "$$run_id"
