@@ -50,6 +50,14 @@ export function liveInputs(env = process.env, argv = process.argv.slice(2)) {
   return { optedIn: env[LIVE_ENV] === "1", tokenName, token: tokenName ? env[tokenName] : undefined, base, organizationId };
 }
 
+/**
+ * Every tool the planned flow calls, in plan order. The preflight must refuse
+ * to pass when the server stops serving any of them, including the read-back
+ * calls (getScheduleById, getContentItem) that only run after scheduling.
+ * A test pins this list to the plan's calls so the two cannot drift apart.
+ */
+export const NEEDED_TOOLS = ["getConnections", "getProfileConnectionMappings", "getProfiles", "getMediaAssetQuota", "createMediaAsset", "completeMediaAsset", "insertContentItem", "createSchedule", "getScheduleById", "getContentItem"];
+
 /** Page size asked of page-paged lists; a server may answer fewer per page. */
 export const PAGE_SIZE = 50;
 /** The list tools the preflight reads that page by page/pageSize (getConnections also takes a cursor, which it follows first). */
@@ -126,8 +134,7 @@ export async function main(env = process.env, argv = process.argv.slice(2), log 
   try {
     await client.connect(transport);
     const tools = (await listAll((params) => client.listTools(params), "tools")).map((t) => t.name);
-    const needed = ["getConnections", "getProfileConnectionMappings", "getProfiles", "getMediaAssetQuota", "createMediaAsset", "completeMediaAsset", "insertContentItem", "createSchedule", "getContentItem"];
-    const missing = needed.filter((n) => !tools.includes(n));
+    const missing = NEEDED_TOOLS.filter((n) => !tools.includes(n));
     if (missing.length) {
       log(`FAIL youtube-preflight: tools/list lacks ${missing.join(", ")}`);
       return 1;

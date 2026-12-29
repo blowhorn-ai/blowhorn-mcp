@@ -20,7 +20,7 @@ import {
   toolSchemaProblems,
   youtubeVideoIdFromPromotionLink,
 } from "../scripts/youtube-video-publish.js";
-import { LIVE_ENV, liveInputs, readAll } from "../scripts/youtube-video-publish-live.js";
+import { LIVE_ENV, liveInputs, NEEDED_TOOLS, readAll } from "../scripts/youtube-video-publish-live.js";
 
 const LIVE = fileURLToPath(new URL("../scripts/youtube-video-publish-live.js", import.meta.url));
 const runLive = async (env) => {
@@ -241,6 +241,13 @@ test("the video id is read from watch, youtu.be and shorts links, and from every
   assert.strictEqual(youtubeVideoIdFromPromotionLink("https://www.youtube.com/watch?v=short"), null);
   assert.strictEqual(youtubeVideoIdFromPromotionLink("https://example.test/watch?v=dQw4w9WgXcQ"), null);
   assert.strictEqual(youtubeVideoIdFromPromotionLink(null), null);
+});
+
+test("the live preflight requires every tool the plan calls, including getScheduleById", () => {
+  const plan = planYouTubeVideoPublish(doc());
+  assert.strictEqual(plan.status, "ready", plan.reason);
+  assert.deepStrictEqual(NEEDED_TOOLS, plan.calls.map((c) => c.tool));
+  assert.ok(NEEDED_TOOLS.includes("getScheduleById"));
 });
 
 test("the opt-in live preflight skips cleanly unless opted in, and without a token", async () => {
