@@ -5,6 +5,15 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Hosted tool contract: add the `history-reads` floor, marked `released: false`
+  until production Blowhorn Cloud reaches 1.0.433, with the five analytics
+  history reads Cloud now serves under `analytics:read`: `listMetricSubjects`,
+  `listMetricDefinitions`, `listActivities`, `listMetricRollups` and
+  `listMetricTotals`. Their entries come from Cloud's generated tool catalog.
+  The gateway stays a forwarder: a test holds a narrowed answer's
+  `historyWindow` to pass through unchanged. The generated docs and the skill
+  say so, and list 52 tools from that release.
+
 ## 1.5.2
 
 - Claude plugin: drop the unrecognized `privacyPolicyUrl` field from the

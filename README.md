@@ -9,7 +9,7 @@ the client registers itself, so there is no key to copy and nothing to run
 on your own computer.
 
 <!-- BEGIN GENERATED hosted-tools:summary: scripts/generate.js writes this from hosted/schemas/hosted-mcp-tools.json; edit that file and run make generate -->
-At Blowhorn Cloud 1.0.429 and later the hosted server lists 47 tools. 37 read: `listContentItems`, `getContentItem`, `getMentionAliases`, `getMediaAssetQuota`, `listMediaAssets`, `getMediaAsset`, `listRequests`, `getRequest`, `listSchedules`, `getScheduleById`, `getOrgSchedulePause`, `getOrgScheduleStop`, `getActivityResult`, `listActivityMetrics`, `listContentMetrics`, `listFollowerMetrics`, `listFollowerHistory`, `listFollowerDemographics`, `listRuns`, `getRunSummary`, `listRunKinds`, `getEvents`, `getProfiles`, `getProfileById`, `getProfileConnections`, `getProfileConnectionMappings`, `getWorkspaces`, `getWorkspaceById`, `getProfilesOfWorkspace`, `getConnections`, `getDesktopConnectionsOfOrganization`, `getPlatformSessions`, `getChromeProfileMappings`, `getUser`, `getOrgs`, `getFeaturesByOrganization` and `getEntitlementSummary`. Ten write: `insertContentItem`, `updateContentItem`, `updateContentItemFields`, `retractContentItem`, `createMediaAsset` and `completeMediaAsset` need the `content:write` scope; `createSchedule` and `updateSchedule` need the `schedule:write` scope; `updateOrgSchedulePause` and `updateOrgScheduleStop` need the `controls:write` scope. [Tools](#tools) lists what each does, the scope each names and which ones need a feature of the organization's plan.
+At Blowhorn Cloud 1.0.429 and later the hosted server lists 47 tools. 37 read: `listContentItems`, `getContentItem`, `getMentionAliases`, `getMediaAssetQuota`, `listMediaAssets`, `getMediaAsset`, `listRequests`, `getRequest`, `listSchedules`, `getScheduleById`, `getOrgSchedulePause`, `getOrgScheduleStop`, `getActivityResult`, `listActivityMetrics`, `listContentMetrics`, `listFollowerMetrics`, `listFollowerHistory`, `listFollowerDemographics`, `listRuns`, `getRunSummary`, `listRunKinds`, `getEvents`, `getProfiles`, `getProfileById`, `getProfileConnections`, `getProfileConnectionMappings`, `getWorkspaces`, `getWorkspaceById`, `getProfilesOfWorkspace`, `getConnections`, `getDesktopConnectionsOfOrganization`, `getPlatformSessions`, `getChromeProfileMappings`, `getUser`, `getOrgs`, `getFeaturesByOrganization` and `getEntitlementSummary`. Ten write: `insertContentItem`, `updateContentItem`, `updateContentItemFields`, `retractContentItem`, `createMediaAsset` and `completeMediaAsset` need the `content:write` scope; `createSchedule` and `updateSchedule` need the `schedule:write` scope; `updateOrgSchedulePause` and `updateOrgScheduleStop` need the `controls:write` scope. The next Blowhorn Cloud release (1.0.433) adds five reads: `listMetricSubjects`, `listMetricDefinitions`, `listActivities`, `listMetricRollups` and `listMetricTotals`. They are not available before that release. [Tools](#tools) lists what each does, the scope each names and which ones need a feature of the organization's plan.
 <!-- END GENERATED hosted-tools:summary -->
 
 With the read tools an agent can review your organizations, publishing
@@ -350,7 +350,31 @@ and who can change the plan. No tool approves, denies or publishes.
 | `getOrgs` | Read | `account:read` | No | Lists the organizations the caller belongs to; pass one `id` as `organizationId`. |
 | `getFeaturesByOrganization` | Read | `account:read` | No | Lists the features the organization's plan includes. |
 | `getEntitlementSummary` | Read | `account:read` | No | Shows what the organization's plan allows and how much is in use, including whether AI app writes wait for approval and the daily cap on them. |
+
+Arriving with the next Blowhorn Cloud release (1.0.433), not available before it:
+
+| Tool | Access | Scope | Plan-gated | What it does |
+|------|--------|-------|------------|--------------|
+| `listMetricSubjects` | Read | `analytics:read` | Yes | Returns the profiles and pages whose figures the organization keeps, ordered by `platform`, `kind` and `externalRef`. |
+| `listMetricDefinitions` | Read | `analytics:read` | No | Returns the figures each platform can report, ordered by `platform`, `subjectKind`, `scope` and `key`: the key, its unit and its `kind`, which says how it combines over time (`flow` adds across days, `stock` is a level, `cumulative` is a running total, `window` is a period as the platform measured it and never adds). |
+| `listActivities` | Read | `analytics:read` | Yes | Returns the organization's posts, videos, submissions, comments and releases with their latest figures, newest first by `publishedAt`, or highest first by one figure when `rankBy` names it (which requires `since`). |
+| `listMetricRollups` | Read | `analytics:read` | Yes | Returns stored figures per subject for one `grain` (`week`, `month`, `quarter`, `year` or `window`), ordered by `subjectId`, `periodStart`, `origin` and `windowDays`. |
+| `listMetricTotals` | Read | `analytics:read` | Yes | Returns one row per period for one `grain` (`week`, `month`, `quarter` or `year`), summed across the organization's subjects from their stored `computed` rollups, oldest period first. |
 <!-- END GENERATED hosted-tools:table -->
+
+**History reads.** `listMetricSubjects`, `listMetricDefinitions`,
+`listActivities`, `listMetricRollups` and `listMetricTotals` read the figures
+Blowhorn keeps over time, all under `analytics:read` (so a token that holds it
+reads history without any write scope). Start with `listMetricSubjects` for the
+`subjectId` the others take, and `listMetricDefinitions` for what each figure
+means and whether it adds over time. A plan keeps a window of history in view:
+the answer of every read that is windowed carries `historyWindow` (`days`,
+`earliestShown`, `earliestKept`, `narrowed`, `followersAtStart`), and no row
+dated before `earliestShown` is returned. When `narrowed` is true, say that
+older history is kept and what upgrading the plan would show. The gateway
+forwards the answer as Cloud sent it and computes and stores nothing. These
+five arrive with the Blowhorn Cloud release after 1.0.432 (1.0.433), so use
+them only once the client's `tools/list` shows them.
 
 ## Example prompts
 
