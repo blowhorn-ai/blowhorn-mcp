@@ -7,7 +7,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { headerIndex, loadTestAccount, pickSecretRow, SECRET_NAME, STAGING_SECRET_NAME, DEFAULT_TEST_EMAIL } from "../scripts/secrets-sheet-password.js";
 import { signedInPassed, runHostedSmokeLogin, smokeBases, stagingSignedInNotProvisioned, STAGING_ACCOUNT_UNPROVISIONED } from "../scripts/run-hosted-smoke-login.js";
-import { parseArgs, pickRun, runIsDone, runSucceeded } from "../scripts/wait-for-publish-workflow.js";
+import { parseArgs, waitForPublishWorkflow } from "../scripts/wait-for-publish-workflow.js";
 
 const HEADER = ["Environment", "Provider", "Type", "User", "Secret", "Secret Name", "Purpose"];
 
@@ -442,17 +442,70 @@ test("smokeBases follows deployments.json public origins", () => {
   assert.deepEqual(bases, ["https://mcp.blowhorn.ai", "https://mcp-staging.blowhorn.ai"]);
 });
 
-test("wait-for-publish parseArgs and pickRun", () => {
-  assert.equal(parseArgs([]).error.includes("version"), true);
-  const ok = parseArgs(["--version", "1.2.0", "--repo", "blowhorn-ai/blowhorn-mcp"]);
-  assert.equal(ok.version, "1.2.0");
-  const runs = [
-    { databaseId: 1, createdAt: "2026-11-28T00:00:00Z", displayTitle: "old", status: "completed", conclusion: "success" },
-    { databaseId: 2, createdAt: "2026-11-28T02:00:00Z", displayTitle: "Publish, deploy and verify", status: "completed", conclusion: "success" },
-  ];
-  const picked = pickRun(runs, { version: "1.2.0", since: "2026-11-28T01:00:00Z" });
-  assert.equal(picked.databaseId, 2);
-  assert.equal(runIsDone(picked), true);
-  assert.equal(runSucceeded(picked), true);
-  assert.equal(runSucceeded({ status: "completed", conclusion: "failure" }), false);
+const publishRepo = "blowhorn-ai/blowhorn-mcp";
+const publishRunEndpoint = "repos/blowhorn-ai/blowhorn-mcp/actions/runs/102";
+const publishRunUrl = "https://github.com/blowhorn-ai/blowhorn-mcp/actions/runs/102";
+
+test("publish waiter requires a run ID and valid polling durations", () => {
+  assert.match(parseArgs([]).error, /--run-id/);
+  assert.match(parseArgs(["--run-id", "0"]).error, /--run-id/);
+  assert.match(parseArgs(["--run-id", "102", "--timeout-ms", "nope"]).error, /--timeout-ms/);
+  assert.match(parseArgs(["--run-id", "102", "--interval-ms", "0"]).error, /--interval-ms/);
+  assert.equal(parseArgs(["--run-id", "102"]).runId, "102");
+});
+
+test("publish waiter follows the dispatched run while an unrelated run has succeeded", async () => {
+  const lines = [];
+  const lookups = [];
+  const otherRun = { databaseId: 101, status: "completed", conclusion: "success" };
+  const code = await waitForPublishWorkflow({
+    repo: publishRepo, runId: "102", timeoutMs: 1000, intervalMs: 10,
+    now: () => 0,
+    sleep: async () => {},
+    write: (line) => lines.push(line),
+    exec: async (file, args) => {
+      assert.equal(file, "gh");
+      // A run-list lookup would see only the unrelated success.
+      if (args[0] === "run" && args[1] === "list") return { stdout: JSON.stringify([otherRun]) };
+      lookups.push(args);
+      if (lookups.length === 1) throw Object.assign(new Error("Not Found"), { stderr: "gh: Not Found (HTTP 404)" });
+      const run = lookups.length === 2
+        ? { id: 102, status: "queued" }
+        : { id: 102, status: "completed", conclusion: "success" };
+      return { stdout: JSON.stringify(run) };
+    },
+  });
+  assert.equal(code, 0);
+  assert.deepEqual(lookups, Array.from({ length: 3 }, () => ["api", publishRunEndpoint]));
+  assert.deepEqual(lines, [
+    `waiting for publish.yml ${publishRunUrl} to appear`,
+    `publish.yml ${publishRunUrl} is queued; waiting`,
+    `publish.yml succeeded: ${publishRunUrl}`,
+  ]);
+});
+
+test("publish waiter exits nonzero when the dispatched run fails", async () => {
+  const lines = [];
+  const code = await waitForPublishWorkflow({
+    repo: publishRepo, runId: "102", timeoutMs: 1000, intervalMs: 10,
+    write: (line) => lines.push(line),
+    exec: async () => ({ stdout: JSON.stringify({ id: 102, status: "completed", conclusion: "failure" }) }),
+  });
+  assert.equal(code, 1);
+  assert.match(lines[0], /concluded failure/);
+});
+
+test("publish waiter exits nonzero at the timeout for a pending run", async () => {
+  let time = 0;
+  const lines = [];
+  const code = await waitForPublishWorkflow({
+    repo: publishRepo, runId: "102", timeoutMs: 25, intervalMs: 10,
+    now: () => time,
+    sleep: async (ms) => { time += ms; },
+    write: (line) => lines.push(line),
+    exec: async () => ({ stdout: JSON.stringify({ id: 102, status: "in_progress" }) }),
+  });
+  assert.equal(code, 1);
+  assert.equal(time, 25);
+  assert.equal(lines.at(-1), `timed out waiting for publish.yml ${publishRunUrl} to finish`);
 });

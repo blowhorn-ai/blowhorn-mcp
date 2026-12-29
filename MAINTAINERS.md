@@ -122,13 +122,14 @@ can publish.
    tool attribution) and merge it to `master` on green.
 5. On an up-to-date `master`: `make cut-release MIN_CLOUD_VERSION=X.Y.Z`.
    That runs `make release` (check, refuse a dirty tree or an existing tag,
-   create tag `vX.Y.Z` and its GitHub release with `gh`) and then
-   `make publish`, which starts `publish.yml` with `version` and
-   `min_cloud_version`. `MIN_CLOUD_VERSION` is required; there is no default.
+   create tag `vX.Y.Z` and its GitHub release with `gh`), then starts
+   `publish.yml` with `version` and `min_cloud_version`. It waits for the
+   exact run ID returned by GitHub. `MIN_CLOUD_VERSION` is required; there is no default.
    Staging takes no minimum: its version is a label that orders no builds,
    so the signed-in smoke checks what staging's `tools/list` serves instead.
-6. Follow the run (`gh run watch --repo blowhorn-ai/blowhorn-mcp`). A
-   maintainer may need to approve the `npm` environment. The workflow
+6. Follow the run in the URL printed by `make cut-release`. If you start it
+   separately with `make publish`, use the `gh run watch` command it prints.
+   A maintainer may need to approve the `npm` environment. The workflow
    fails unless it runs from `master` and the version is plain `X.Y.Z`.
    It checks out tag `vX.Y.Z` (and fails if it is missing or is not
    an ancestor of `origin/master`), installs the npm version pinned in the
