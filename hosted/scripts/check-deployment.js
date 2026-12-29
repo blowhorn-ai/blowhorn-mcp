@@ -19,29 +19,45 @@ import { fileURLToPath } from "node:url";
 import { DEPLOYMENTS, MCP_PATHS, publicResource } from "../src/proxy.js";
 import { metadataPath } from "../src/metadata.js";
 
-export async function check(name, fetchBase, fetchImpl = fetch) {
+const REQUEST_TIMEOUT_MS = 10_000;
+
+export async function check(name, fetchBase, fetchImpl = fetch, timeoutMs = REQUEST_TIMEOUT_MS) {
   const want = DEPLOYMENTS.find((d) => d.name === name);
   if (!want) return [`unknown deployment ${JSON.stringify(name)}`];
   const base = (fetchBase ?? want.publicOrigin).replace(/\/+$/, "");
   const problems = [];
-  const get = (p, init) => fetchImpl(`${base}${p}`, { redirect: "manual", ...init });
+  const request = async (endpoint, { readJson = false, ...init } = {}) => {
+    const signal = AbortSignal.timeout(timeoutMs);
+    try {
+      const response = await fetchImpl(`${base}${endpoint}`, { redirect: "manual", ...init, signal });
+      const { status, headers } = response;
+      // Keep the deadline in effect until the body is consumed or canceled.
+      if (readJson && status === 200) return { status, headers, doc: await response.json() };
+      await response.body?.cancel();
+      return { status, headers };
+    } catch (error) {
+      if (signal.aborted) {
+        throw new Error(`${init.method ?? "GET"} ${endpoint} timed out after ${timeoutMs} ms`, { cause: error });
+      }
+      throw error;
+    }
+  };
 
-  const health = await get("/healthz");
+  const health = await request("/healthz");
   if (health.status !== 200) problems.push(`/healthz is ${health.status}, want 200`);
 
   for (const mcpPath of MCP_PATHS) {
     const prmPath = metadataPath(mcpPath);
     const wantResource = publicResource(want.publicOrigin, mcpPath);
-    const prm = await get(prmPath);
+    const prm = await request(prmPath, { readJson: true });
     if (prm.status !== 200) problems.push(`${prmPath} is ${prm.status}, want 200`);
     else {
-      const doc = await prm.json();
+      const doc = prm.doc;
       if (doc.resource !== wantResource) problems.push(`${prmPath} resource is ${JSON.stringify(doc.resource)}, want ${wantResource}`);
       if (JSON.stringify(doc.authorization_servers) !== JSON.stringify([want.cloudBase])) problems.push(`${prmPath} authorization_servers is ${JSON.stringify(doc.authorization_servers)}, want ${JSON.stringify([want.cloudBase])}`);
     }
 
-    const post = await get(mcpPath, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }) });
-    await post.body?.cancel();
+    const post = await request(mcpPath, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }) });
     if (post.status !== 401) problems.push(`unauthenticated POST ${mcpPath} is ${post.status}, want 401`);
     const challenge = post.headers.get("www-authenticate") ?? "";
     const wantUrl = `${want.publicOrigin}${prmPath}`;
@@ -59,7 +75,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.error("usage: check-deployment.js <name> [--fetch-base URL]");
     process.exit(2);
   }
-  const problems = await check(name, fetchBase);
+  const problems = await check(name, fetchBase).catch((error) => [error.message]);
   for (const p of problems) console.error(`FAIL ${name}: ${p}`);
   if (problems.length) process.exit(1);
   console.log(`ok ${name}`);

@@ -797,7 +797,10 @@ the `production` environment) runs `make hosted-deploy-staging`; see
 jobs run `scripts/check-deployment.js` (expected values from
 `schemas/deployments.json`), which holds both metadata documents to their
 own `resource`, and the unauthenticated `POST /` and `POST /mcp` challenges'
-`resource_metadata` to that deployment's own metadata URL for each path. The staging job runs
+`resource_metadata` to that deployment's own metadata URL for each path.
+Each request has a 10-second deadline, including time spent reading the
+metadata body. If an endpoint times out, the checker reports its path and
+exits with a failure so staging can retry. The staging job runs
 only for `master` (a `workflow_dispatch` from another branch skips it). After
 the deploy, run the fuller
 [Post-release smoke](#post-release-smoke) by hand. The workflow can also be run
