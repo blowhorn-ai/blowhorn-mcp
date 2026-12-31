@@ -79,10 +79,11 @@ Notes for coding agents working in this repo.
   Cloud first. The gateway's error codes (`blowhorn-mcp-NNNN`, never
   reused; a retired code stays as a tombstone in `RETIRED`) are data in
   `hosted/errors/mcp.json`, each definition valid against the vendored
-  ErrorDefinition construct: add a code there first, bump `nextErrorCode`,
-  then map its outcome in `hosted/src/errors.js` and add its row to the
-  Error codes table in `hosted/README.md` (a test holds the table to
-  both). Each rate limit lives
+  ErrorDefinition construct: add a code there first, after checking that
+  blowhorn-ai/blowhorn's registry (`schemas/data/error-codes/mcp.json`) does
+  not hold the number, bump `nextErrorCode`, then map its outcome in
+  `hosted/src/errors.js` and add its row to the Error codes table in
+  `hosted/README.md` (a test holds the table to both). Each rate limit lives
   only in the `RATE_LIMITS` var in `hosted/wrangler.jsonc` (and the table in
   `hosted/README.md`, which a test holds to it). The enforcer is the
   `RateLimiter` Durable Object bound as `RATE_LIMITER` (a missing binding

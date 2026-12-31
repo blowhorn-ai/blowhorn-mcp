@@ -109,15 +109,16 @@ test("registryProblems names what the construct and the gateway's own rules refu
     [(r) => (r.nextErrorCode = 1014), /blowhorn-mcp-1014: number is not below nextErrorCode 1014/],
     [(r) => (r.definitions[6].component = { type: "blowhorn", name: "mcp" }), /blowhorn-mcp-1006: component is not blowhorn\/blowhorn-mcp/],
     [(r) => (r.component = { type: "blowhorn", name: "mcp" }), /component is not \{"type": "blowhorn", "name": "blowhorn-mcp"\}/],
-    [(r) => (r.reserved = { from: 1016, to: 1022 }), /reserved\.from is 1016; want 1015, one past the highest code/],
     [(r) => (r.reserved = { from: 1015, to: 1014 }), /reserved\.to 1014 is below reserved\.from 1015/],
-    [(r) => (r.reserved.to = 1021), /nextErrorCode is 1023; want 1022, one past the reserved range/],
-    [(r) => (r.definitions.push({ ...structuredClone(r.definitions[0]), code: "blowhorn-mcp-1015", moniker: "ErrStdioOwned", numericCode: "1015" })), /reserved\.from is 1015; want 1016, one past the highest code/],
+    [(r) => (r.reserved.to = 1021), /nextErrorCode is 1023; want 1022, one past the highest code or reserved\.to/],
+    [(r) => (r.definitions.push({ ...structuredClone(r.definitions[0]), code: "blowhorn-mcp-1015", moniker: "ErrStdioOwned", numericCode: "1015" })), /blowhorn-mcp-1015: number is inside reserved 1015 to 1022/],
+    [(r) => (r.definitions.push({ ...structuredClone(r.definitions[0]), code: "blowhorn-mcp-1016", moniker: "ErrStdioOwned", numericCode: "1016" })), /blowhorn-mcp-1016: number is inside reserved 1015 to 1022/],
+    [(r) => (r.definitions.push({ ...structuredClone(r.definitions[0]), code: "blowhorn-mcp-1023", moniker: "ErrGatewayNext", numericCode: "1023" })), /nextErrorCode is 1023; want 1024, one past the highest code or reserved\.to/],
     [(r) => delete r.reserved, /reserved is not \{from, to\} integers/],
     [(r) => r.definitions.splice(10, 1), /outcome rate_limited: no definition for blowhorn-mcp-1010/],
     [(r) => r.definitions.splice(0, 1), /retired blowhorn-mcp-1000: no definition, so its number could be reused/],
     [(r) => (r.extra = true), /keys are \$comment, component, definitions, extra, nextErrorCode/],
-    [(r) => (r.nextErrorCode = 1016), /nextErrorCode is 1016; want 1023, one past the reserved range/],
+    [(r) => (r.nextErrorCode = 1016), /nextErrorCode is 1016; want 1023, one past the highest code or reserved\.to/],
     [(r) => (r.definitions[3].probableCauses = []), /definitions\[3\] blowhorn-mcp-1003: no probable cause/],
     [(r) => { delete r.definitions[3].probableCauses; }, /definitions\[3\] blowhorn-mcp-1003: no probable cause/],
     [(r) => { delete r.definitions[3].shortDescription; }, /definitions\[3\] blowhorn-mcp-1003: shortDescription is missing or empty/],
@@ -130,6 +131,14 @@ test("registryProblems names what the construct and the gateway's own rules refu
     mutate(broken);
     assert.match(registryProblems(broken).join("\n"), want);
   }
+});
+
+test("a code added above reserved is accepted once nextErrorCode moves past it, and reserved stays where it is", () => {
+  const added = copy();
+  added.definitions.push({ ...structuredClone(added.definitions[0]), code: "blowhorn-mcp-1023", moniker: "ErrGatewayNext", numericCode: "1023" });
+  added.nextErrorCode = 1024;
+  assert.deepStrictEqual(added.reserved, { from: 1015, to: 1022 });
+  assert.deepStrictEqual(registryProblems(added), ["  blowhorn-mcp-1023: no outcome maps to it and it is not retired"]);
 });
 
 test("a retired code cannot be reported again, and a definition nothing maps and nobody retired is refused", () => {

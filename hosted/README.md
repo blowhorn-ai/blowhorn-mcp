@@ -676,10 +676,10 @@ printf '{"token": "%s"}' "$TOKEN" | curl -sS -X POST https://cloud.blowhorn.ai/r
 
 The gateway's error codes are data, `errors/mcp.json`, in the shape of
 blowhorn-ai/blowhorn's error code registry (`component`, `nextErrorCode`,
-`definitions`, and `reserved`). Its component is `blowhorn-mcp`, the component
-blowhorn-ai/blowhorn's registry (`schemas/data/error-codes/mcp.json`) uses for
-the stdio server too, and the codes here are published there: 1000 to 1009
-retired, 1010 to 1014 live.
+`definitions`), plus `reserved`, a key only this gateway has. Its component is
+`blowhorn-mcp`, the component blowhorn-ai/blowhorn's registry
+(`schemas/data/error-codes/mcp.json`) uses for the stdio server too, and the
+codes here are published there: 1000 to 1009 retired, 1010 to 1014 live.
 
 Each definition has a code, its `numericCode` (the digits at the end of
 the code), a moniker, a severity, a short and a long description, a
@@ -715,21 +715,21 @@ still resolves.
 ErrorDefinition construct (`schemas/vendor/blowhorn/`) and checks the
 gateway's own rules (`scripts/registry.js`): the component is
 `blowhorn`/`blowhorn-mcp`, a code is `blowhorn-mcp-NNNN` and its `numericCode` is
-those digits, codes and monikers are unique, `reserved` (`from` and `to`) is
-the range directly above the highest code, 1015 to 1022 today, which
-blowhorn-ai/blowhorn's registry holds for its stdio server and this gateway
-never allocates, and `nextErrorCode` is one past `reserved.to`. Every
+those digits, codes and monikers are unique, no code falls inside `reserved`
+(`from` and `to`, 1015 to 1022 today: numbers blowhorn-ai/blowhorn's registry
+holds for its stdio server, which this gateway never allocates), and
+`nextErrorCode` is one past the larger of the highest code and `reserved.to`.
+Every
 definition has at least one probable cause and every cause at least one
 remediation, every outcome
 `src/errors.js` maps has a definition, and every definition is either
 mapped or retired, never both.
 `test/errors.test.js` holds the table above to the definitions, `CODES` and
 `RETIRED`, both ways. blowhorn-ai/blowhorn's registry has further rules of
-its own that are not copied here. To add a code: add its definition with the
-number that follows the reserved range, check blowhorn-ai/blowhorn's registry
-does not hold it, add its definition, move `reserved` to the numbers that
-registry holds above it, bump `nextErrorCode` past them, then map its outcome
-in `src/errors.js` and add its row above. Numbers are never reused.
+its own that are not copied here. To add a code: check that blowhorn-ai/blowhorn's
+registry does not hold the number at `nextErrorCode`, add its definition with
+that number, bump `nextErrorCode` past it, then map its outcome in
+`src/errors.js` and add its row above. Numbers are never reused.
 
 ## Tests
 
