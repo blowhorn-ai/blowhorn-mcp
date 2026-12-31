@@ -49,7 +49,8 @@ test("the retired codes 1000-1009 stay as tombstones that say so, and nextErrorC
     assert.ok(d.moniker && d.probableCauses.length, code);
   }
   for (const d of registry.definitions.filter((x) => !RETIRED.includes(x.code))) assert.doesNotMatch(d.longDescription, /^Retired/, d.code);
-  assert.strictEqual(registry.nextErrorCode, 1015);
+  assert.strictEqual(registry.nextErrorCode, 1023);
+  assert.deepStrictEqual(registry.reserved, { from: 1015, to: 1022 }, "1015 to 1022 are blowhorn-mcp codes the stdio server owns, reserved here");
   assert.strictEqual(Math.max(...registry.definitions.map((d) => Number(d.code.slice(-4)))), 1014);
 });
 
@@ -106,12 +107,17 @@ test("registryProblems names what the construct and the gateway's own rules refu
     [(r) => (r.definitions[1].code = "blowhorn-mcp-10000"), /definitions\[1\] blowhorn-mcp-10000: code must be blowhorn-mcp-NNNN/],
     [(r) => (r.definitions[1].numericCode = "1002"), /definitions\[1\] blowhorn-mcp-1001: numericCode 1002 is not 1001/],
     [(r) => (r.nextErrorCode = 1014), /blowhorn-mcp-1014: number is not below nextErrorCode 1014/],
-    [(r) => (r.definitions[6].component = { type: "blowhorn", name: "engine" }), /blowhorn-mcp-1006: component is not blowhorn\/mcp/],
-    [(r) => (r.component = { type: "blowhorn", name: "engine" }), /component is not \{"type": "blowhorn", "name": "mcp"\}/],
+    [(r) => (r.definitions[6].component = { type: "blowhorn", name: "mcp" }), /blowhorn-mcp-1006: component is not blowhorn\/blowhorn-mcp/],
+    [(r) => (r.component = { type: "blowhorn", name: "mcp" }), /component is not \{"type": "blowhorn", "name": "blowhorn-mcp"\}/],
+    [(r) => (r.reserved = { from: 1016, to: 1022 }), /reserved\.from is 1016; want 1015, one past the highest code/],
+    [(r) => (r.reserved = { from: 1015, to: 1014 }), /reserved\.to 1014 is below reserved\.from 1015/],
+    [(r) => (r.reserved.to = 1021), /nextErrorCode is 1023; want 1022, one past the reserved range/],
+    [(r) => (r.definitions.push({ ...structuredClone(r.definitions[0]), code: "blowhorn-mcp-1015", moniker: "ErrStdioOwned", numericCode: "1015" })), /reserved\.from is 1015; want 1016, one past the highest code/],
+    [(r) => delete r.reserved, /reserved is not \{from, to\} integers/],
     [(r) => r.definitions.splice(10, 1), /outcome rate_limited: no definition for blowhorn-mcp-1010/],
     [(r) => r.definitions.splice(0, 1), /retired blowhorn-mcp-1000: no definition, so its number could be reused/],
     [(r) => (r.extra = true), /keys are \$comment, component, definitions, extra, nextErrorCode/],
-    [(r) => (r.nextErrorCode = 1016), /nextErrorCode is 1016; want 1015, one past the highest code/],
+    [(r) => (r.nextErrorCode = 1016), /nextErrorCode is 1016; want 1023, one past the reserved range/],
     [(r) => (r.definitions[3].probableCauses = []), /definitions\[3\] blowhorn-mcp-1003: no probable cause/],
     [(r) => { delete r.definitions[3].probableCauses; }, /definitions\[3\] blowhorn-mcp-1003: no probable cause/],
     [(r) => { delete r.definitions[3].shortDescription; }, /definitions\[3\] blowhorn-mcp-1003: shortDescription is missing or empty/],

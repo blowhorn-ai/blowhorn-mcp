@@ -588,7 +588,7 @@ refused message's `id` (a `tools/call`'s, as below, or a `resources/read`'s); th
     "data": {
       "code": "blowhorn-mcp-1010",
       "moniker": "ErrRateLimited",
-      "component": { "type": "blowhorn", "name": "mcp" },
+      "component": { "type": "blowhorn", "name": "blowhorn-mcp" },
       "numericCode": "1010",
       "severity": "warning",
       "shortDescription": "Too many requests: the gateway's rate limit refused this one.",
@@ -676,7 +676,12 @@ printf '{"token": "%s"}' "$TOKEN" | curl -sS -X POST https://cloud.blowhorn.ai/r
 
 The gateway's error codes are data, `errors/mcp.json`, in the shape of
 blowhorn-ai/blowhorn's error code registry (`component`, `nextErrorCode`,
-`definitions`). Each definition has a code, its `numericCode` (the digits at the end of
+`definitions`, and `reserved`). Its component is `blowhorn-mcp`, the component
+blowhorn-ai/blowhorn's registry (`schemas/data/error-codes/mcp.json`) uses for
+the stdio server too, and the codes here are published there: 1000 to 1009
+retired, 1010 to 1014 live.
+
+Each definition has a code, its `numericCode` (the digits at the end of
 the code), a moniker, a severity, a short and a long description, a
 reference URL, and probable causes that each carry the remediations that
 answer them. None has an `action` or an `actionPolicy`: only a person or
@@ -709,17 +714,22 @@ still resolves.
 `make hosted-check` validates every definition against the vendored
 ErrorDefinition construct (`schemas/vendor/blowhorn/`) and checks the
 gateway's own rules (`scripts/registry.js`): the component is
-`blowhorn`/`mcp`, a code is `blowhorn-mcp-NNNN` and its `numericCode` is
-those digits, codes and monikers are unique, `nextErrorCode` is one past
-the highest of those numbers, every definition has at least one probable
-cause and every cause at least one remediation, every outcome
+`blowhorn`/`blowhorn-mcp`, a code is `blowhorn-mcp-NNNN` and its `numericCode` is
+those digits, codes and monikers are unique, `reserved` (`from` and `to`) is
+the range directly above the highest code, 1015 to 1022 today, which
+blowhorn-ai/blowhorn's registry holds for its stdio server and this gateway
+never allocates, and `nextErrorCode` is one past `reserved.to`. Every
+definition has at least one probable cause and every cause at least one
+remediation, every outcome
 `src/errors.js` maps has a definition, and every definition is either
 mapped or retired, never both.
 `test/errors.test.js` holds the table above to the definitions, `CODES` and
 `RETIRED`, both ways. blowhorn-ai/blowhorn's registry has further rules of
 its own that are not copied here. To add a code: add its definition with the
-number in `nextErrorCode`, bump `nextErrorCode`, then map its outcome in
-`src/errors.js` and add its row above. Numbers are never reused.
+number that follows the reserved range, check blowhorn-ai/blowhorn's registry
+does not hold it, add its definition, move `reserved` to the numbers that
+registry holds above it, bump `nextErrorCode` past them, then map its outcome
+in `src/errors.js` and add its row above. Numbers are never reused.
 
 ## Tests
 
