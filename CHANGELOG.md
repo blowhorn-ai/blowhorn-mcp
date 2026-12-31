@@ -5,6 +5,13 @@ launcher's, which every listing file follows.
 
 ## Unreleased
 
+- Hosted error codes: the gateway's error codes now name their component
+  `blowhorn-mcp`, the component blowhorn-ai/blowhorn's registry uses for the
+  stdio server too, and codes 1000 to 1014 are published there (1000 to 1009
+  retired, 1010 to 1014 live). Codes 1015 to 1022 are that registry's, reserved
+  here so the gateway never allocates them. A rate-limited call's error data
+  therefore names `blowhorn-mcp` where it named `mcp`.
+
 - Hosted tool contract: add the `history-reads` floor, marked `released: false`
   until production Blowhorn Cloud reaches 1.0.433, with the five analytics
   history reads Cloud now serves under `analytics:read`: `listMetricSubjects`,

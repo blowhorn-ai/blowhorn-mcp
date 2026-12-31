@@ -3,9 +3,12 @@
  * Checks hosted/errors/mcp.json, the gateway's error code registry: every
  * definition against the vendored ErrorDefinition construct
  * (schemas/vendor/blowhorn/), plus the gateway's own rules: the component is
- * blowhorn/mcp, a code is blowhorn-mcp-NNNN and its numericCode equals those
+ * blowhorn/blowhorn-mcp, a code is blowhorn-mcp-NNNN and its numericCode equals those
  * digits (the construct allows a number of any length), codes and monikers
- * are unique, nextErrorCode is one past the highest of those numbers, every
+ * are unique, no code falls inside reserved (this gateway's own key: the
+ * numbers blowhorn-ai/blowhorn's registry holds for its stdio server, never
+ * allocated here), and nextErrorCode is one past the larger of the highest
+ * code and reserved.to. Every
  * definition has a non-empty shortDescription (omitting
  * it is still allowed by the construct, but src/proxy.js uses it as the
  * JSON-RPC error message, so this check refuses a missing or empty one),
@@ -27,8 +30,8 @@ import { HOSTED, VENDOR, vendored } from "./vendor.js";
 
 export const REGISTRY = path.join(HOSTED, "errors", "mcp.json");
 export const ERROR_DEFINITION = "schemas/dist/ErrorDefinition.schema.json";
-const REGISTRY_KEYS = ["$comment", "component", "definitions", "nextErrorCode"];
-const COMPONENT = { type: "blowhorn", name: "mcp" };
+const REGISTRY_KEYS = ["$comment", "component", "definitions", "nextErrorCode", "reserved"];
+const COMPONENT = { type: "blowhorn", name: "blowhorn-mcp" };
 
 export function readRegistry(file = REGISTRY) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
@@ -59,8 +62,10 @@ export function registryProblems(registry = readRegistry(), schema = errorDefini
   const keys = Object.keys(registry).sort();
   if (!isDeepStrictEqual(keys, REGISTRY_KEYS)) problems.push(`  keys are ${keys.join(", ")}; want ${REGISTRY_KEYS.join(", ")}`);
   const { component, nextErrorCode, definitions } = registry;
-  if (!isDeepStrictEqual(component, COMPONENT)) problems.push('  component is not {"type": "blowhorn", "name": "mcp"}');
+  if (!isDeepStrictEqual(component, COMPONENT)) problems.push('  component is not {"type": "blowhorn", "name": "blowhorn-mcp"}');
   if (!Number.isInteger(nextErrorCode)) problems.push("  nextErrorCode is not an integer");
+  const { reserved } = registry;
+  if (!Number.isInteger(reserved?.from) || !Number.isInteger(reserved?.to)) problems.push("  reserved is not {from, to} integers");
   if (!Array.isArray(definitions) || !definitions.length) return [...problems, "  definitions is not a non-empty list"];
 
   const validator = errorDefinitionValidator(schema);
@@ -89,16 +94,23 @@ export function registryProblems(registry = readRegistry(), schema = errorDefini
       problems.push(`${where}: numericCode ${d.numericCode} is not ${codeMatch[1]}`);
     }
     const number = codeMatch ? Number(codeMatch[1]) : NaN;
+    if (codeMatch && Number.isInteger(reserved?.from) && Number.isInteger(reserved?.to) && number >= reserved.from && number <= reserved.to) {
+      problems.push(`${where}: number is inside reserved ${reserved.from} to ${reserved.to}`);
+    }
     if (codeMatch) highest = Math.max(highest, number);
-    if (!isDeepStrictEqual(d.component, COMPONENT)) problems.push(`${where}: component is not blowhorn/mcp`);
+    if (!isDeepStrictEqual(d.component, COMPONENT)) problems.push(`${where}: component is not blowhorn/blowhorn-mcp`);
     if (codeMatch && !(number < nextErrorCode)) problems.push(`${where}: number is not below nextErrorCode ${nextErrorCode}`);
     if (seen.has(d.code)) problems.push(`${where}: code is used twice`);
     seen.add(d.code);
     if (monikers.has(d.moniker)) problems.push(`${where}: moniker ${d.moniker} is used twice`);
     monikers.add(d.moniker);
   });
-  if (Number.isFinite(highest) && Number.isInteger(nextErrorCode) && nextErrorCode !== highest + 1) {
-    problems.push(`  nextErrorCode is ${nextErrorCode}; want ${highest + 1}, one past the highest code`);
+  if (Number.isInteger(reserved?.from) && Number.isInteger(reserved?.to)) {
+    if (reserved.to < reserved.from) problems.push(`  reserved.to ${reserved.to} is below reserved.from ${reserved.from}`);
+    const want = Math.max(highest, reserved.to) + 1;
+    if (Number.isInteger(nextErrorCode) && nextErrorCode !== want) {
+      problems.push(`  nextErrorCode is ${nextErrorCode}; want ${want}, one past the highest code or reserved.to`);
+    }
   }
   for (const [outcome, code] of Object.entries(codes)) {
     if (!seen.has(code)) problems.push(`  outcome ${outcome}: no definition for ${code}`);
