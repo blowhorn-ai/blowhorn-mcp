@@ -272,8 +272,8 @@
       "component": {"type": "blowhorn", "name": "blowhorn-mcp"},
       "numericCode": "1012",
       "severity": "error",
-      "shortDescription": "Blowhorn Cloud did not start answering in time.",
-      "longDescription": "The gateway gives Blowhorn Cloud 20 seconds to start its answer (the status and headers). Cloud did not, so the gateway stopped waiting and answered 504. A streamed body, once it has started, is not timed out.",
+      "shortDescription": "Blowhorn Cloud did not answer in time.",
+      "longDescription": "The gateway gives Blowhorn Cloud 20 seconds to send the status and headers and, for a JSON response, the full body. The gateway answers 504 if it can still send an error instead of the upstream response. If it already started forwarding a JSON response, it ends the stream with a timeout error. Long-lived event streams have no body deadline.",
       "probableCauses": [
         {
           "id": "cloud-slow",
