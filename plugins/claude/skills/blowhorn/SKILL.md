@@ -13,7 +13,7 @@ key to copy and no server to start. Each tool's own description in
 together.
 
 <!-- BEGIN GENERATED hosted-tools:skill: scripts/generate.js writes this from hosted/schemas/hosted-mcp-tools.json; edit that file and run make generate -->
-The hosted server lists 47 tools: 37 read and ten write.
+The hosted server lists 52 tools: 42 read and ten write.
 
 | Tool | Access | Scope | Plan-gated | What it does |
 |------|--------|-------|------------|--------------|
@@ -48,6 +48,11 @@ The hosted server lists 47 tools: 37 read and ten write.
 | `listRuns` | Read | `events:read` | Yes | Lists the posting client's run records: each action run or scheduler tick, with its status, counts and error. |
 | `getRunSummary` | Read | `events:read` | Yes | Summarizes the posting client's run records as counts, in total and grouped by command, profile, platform, host, source or kind. |
 | `listRunKinds` | Read | `events:read` | Yes | Lists the distinct kinds of run the posting client has recorded, to offer as filters for the run history. |
+| `listMetricSubjects` | Read | `analytics:read` | Yes | Returns the profiles and pages whose figures the organization keeps, ordered by `platform`, `kind` and `externalRef`. |
+| `listMetricDefinitions` | Read | `analytics:read` | No | Returns the figures each platform can report, ordered by `platform`, `subjectKind`, `scope` and `key`: the key, its unit and its `kind`, which says how it combines over time (`flow` adds across days, `stock` is a level, `cumulative` is a running total, `window` is a period as the platform measured it and never adds). |
+| `listActivities` | Read | `analytics:read` | Yes | Returns the organization's posts, videos, submissions, comments and releases with their latest figures, newest first by `publishedAt`, or highest first by one figure when `rankBy` names it (which requires `since`). |
+| `listMetricRollups` | Read | `analytics:read` | Yes | Returns stored figures per subject for one `grain` (`week`, `month`, `quarter`, `year` or `window`), ordered by `subjectId`, `periodStart`, `origin` and `windowDays`. |
+| `listMetricTotals` | Read | `analytics:read` | Yes | Returns one row per period for one `grain` (`week`, `month`, `quarter` or `year`), summed across the organization's subjects from their stored `computed` rollups, oldest period first. |
 | `getEvents` | Read | `events:read` | No | Lists activity events. |
 | `getProfiles` | Read | `profiles:read` | No | Lists the publishing profiles the caller can see; resolve a profile a person names to its `id` here. |
 | `getProfileById` | Read | `profiles:read` | No | Reads one publishing profile. |
@@ -64,16 +69,6 @@ The hosted server lists 47 tools: 37 read and ten write.
 | `getOrgs` | Read | `account:read` | No | Lists the organizations the caller belongs to; pass one `id` as `organizationId`. |
 | `getFeaturesByOrganization` | Read | `account:read` | No | Lists the features the organization's plan includes. |
 | `getEntitlementSummary` | Read | `account:read` | No | Shows what the organization's plan allows and how much is in use, including whether AI app writes wait for approval and the daily cap on them. |
-
-Arriving with the next Blowhorn Cloud release (1.0.433), not available before it:
-
-| Tool | Access | Scope | Plan-gated | What it does |
-|------|--------|-------|------------|--------------|
-| `listMetricSubjects` | Read | `analytics:read` | Yes | Returns the profiles and pages whose figures the organization keeps, ordered by `platform`, `kind` and `externalRef`. |
-| `listMetricDefinitions` | Read | `analytics:read` | No | Returns the figures each platform can report, ordered by `platform`, `subjectKind`, `scope` and `key`: the key, its unit and its `kind`, which says how it combines over time (`flow` adds across days, `stock` is a level, `cumulative` is a running total, `window` is a period as the platform measured it and never adds). |
-| `listActivities` | Read | `analytics:read` | Yes | Returns the organization's posts, videos, submissions, comments and releases with their latest figures, newest first by `publishedAt`, or highest first by one figure when `rankBy` names it (which requires `since`). |
-| `listMetricRollups` | Read | `analytics:read` | Yes | Returns stored figures per subject for one `grain` (`week`, `month`, `quarter`, `year` or `window`), ordered by `subjectId`, `periodStart`, `origin` and `windowDays`. |
-| `listMetricTotals` | Read | `analytics:read` | Yes | Returns one row per period for one `grain` (`week`, `month`, `quarter` or `year`), summed across the organization's subjects from their stored `computed` rollups, oldest period first. |
 <!-- END GENERATED hosted-tools:skill -->
 
 **History reads.** `listMetricSubjects`, `listMetricDefinitions`,
@@ -87,8 +82,7 @@ the answer of every read that is windowed carries `historyWindow` (`days`,
 dated before `earliestShown` is returned. When `narrowed` is true, say that
 older history is kept and what upgrading the plan would show. The gateway
 forwards the answer as Cloud sent it and computes and stores nothing. These
-five arrive with the Blowhorn Cloud release after 1.0.432 (1.0.433), so use
-them only once the client's `tools/list` shows them.
+five are served from Blowhorn Cloud 1.0.433.
 
 **Access.** Read changes nothing. Write changes the organization's queue,
 schedules or uploads. Sensitive write can end or withdraw something a person
