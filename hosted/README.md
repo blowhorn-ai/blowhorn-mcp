@@ -465,16 +465,13 @@ hand-written copy around them states a tool count.
 **The history reads.** The `history-reads` floor adds `listMetricSubjects`,
 `listMetricDefinitions`, `listActivities`, `listMetricRollups` and
 `listMetricTotals`, all `analytics:read` reads that Cloud's catalog marks
-read-only (layer5io/meshery-cloud#6874, merged to master; production 1.0.432
-does not list them, so the floor is `released: false` at 1.0.433, the next
-patch). Their entries were taken from Cloud's generated
+read-only (layer5io/meshery-cloud#6874), served from Cloud 1.0.433. Their entries were taken from Cloud's generated
 `server/mcp/catalog.json` (scope from the catalog, plan gate from the Plan
 gate column of `docs/reference/hosted-mcp-oauth.md`, summary the first
 sentence of the catalog description), not typed. A windowed read answers
 `historyWindow` beside its rows; the Worker is a transport and forwards it
 byte for byte, which `test/proxy.test.js` holds for a narrowed `listMetricRollups`
-answer. When production reaches 1.0.433 the production smoke fails
-`*-floor-released` until `released` is dropped from that floor.
+answer.
 
 **When Cloud serves a new tool**: add its operation (name, access, scope,
 `sensitive`, `planGated`, summary, `served: true`) from Cloud's

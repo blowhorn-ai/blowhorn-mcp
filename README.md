@@ -368,8 +368,7 @@ the answer of every read that is windowed carries `historyWindow` (`days`,
 dated before `earliestShown` is returned. When `narrowed` is true, say that
 older history is kept and what upgrading the plan would show. The gateway
 forwards the answer as Cloud sent it and computes and stores nothing. These
-five arrive with the Blowhorn Cloud release after 1.0.432 (1.0.433), so use
-them only once the client's `tools/list` shows them.
+five are served from Blowhorn Cloud 1.0.433.
 
 ## Example prompts
 

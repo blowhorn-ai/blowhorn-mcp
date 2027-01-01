@@ -45,8 +45,7 @@ At Blowhorn Cloud 1.0.433 and later the hosted server lists 52 tools. 42 read: `
 The analytics history reads (`listMetricSubjects`, `listMetricDefinitions`,
 `listActivities`, `listMetricRollups` and `listMetricTotals`) need
 `analytics:read`. Their answers carry `historyWindow`, which says how much
-history the plan shows and how much more is kept. They arrive with the
-Blowhorn Cloud release after 1.0.432.
+history the plan shows and how much more is kept. Blowhorn Cloud serves them from 1.0.433.
 
 The content writes save content, which goes out on the person's own schedule
 from the Blowhorn desktop app (or waits for a person's approval, where the
