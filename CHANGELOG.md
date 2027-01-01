@@ -3,7 +3,7 @@
 All notable changes to this repo. Versions are the `blowhorn-mcp` npm
 launcher's, which every listing file follows.
 
-## Unreleased
+## 1.6.0
 
 - Hosted error codes: the gateway's error codes now name their component
   `blowhorn-mcp`, the component blowhorn-ai/blowhorn's registry uses for the
@@ -12,8 +12,7 @@ launcher's, which every listing file follows.
   here so the gateway never allocates them. A rate-limited call's error data
   therefore names `blowhorn-mcp` where it named `mcp`.
 
-- Hosted tool contract: add the `history-reads` floor, marked `released: false`
-  until production Blowhorn Cloud reaches 1.0.433, with the five analytics
+- Hosted tool contract: add the `history-reads` floor (production 1.0.433) with the five analytics
   history reads Cloud now serves under `analytics:read`: `listMetricSubjects`,
   `listMetricDefinitions`, `listActivities`, `listMetricRollups` and
   `listMetricTotals`. Their entries come from Cloud's generated tool catalog.

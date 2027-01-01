@@ -1090,7 +1090,7 @@ test("production Cloud does not use the staging password when the production pas
 
 const SIGNED_IN = { BLOWHORN_MCP_TOKEN: GOOD };
 
-test("the contract file: eight floors above the pre-U6 set, only history-reads unreleased, and every operation served with its own scope", () => {
+test("the contract file: eight floors above the pre-U6 set, no floor waiting on a release, and every operation served with its own scope", () => {
   const u6 = expectedToolsForCloudVersion("production", U6.production);
   assert.deepStrictEqual([...u6.required].sort(), [...U6_TOOLS].sort());
   assert.deepStrictEqual(u6.optional, []);
@@ -1126,13 +1126,13 @@ test("the contract file: eight floors above the pre-U6 set, only history-reads u
   assert.strictEqual(runSummary.floor, "run-summary");
   // Production v1.0.429 and v1.0.430 serve the 47 (the scheduled smokes of 2026-12-23 on), so no floor waits on a release.
   assert.strictEqual(runSummary.released, true);
-  // Production 1.0.432 is the newest release (2026-12-28) and does not list the history reads: the next release carries them, so that floor alone waits.
-  assert.deepStrictEqual(TOOLS_CONTRACT.floors.filter((f) => f.released === false).map((f) => f.name), ["history-reads"]);
+  // Production 1.0.435 serves the history reads (1.0.433 is their floor), so no floor waits on a release.
+  assert.deepStrictEqual(TOOLS_CONTRACT.floors.filter((f) => f.released === false).map((f) => f.name), []);
   const history = expectedToolsForCloudVersion("production", HISTORY.production);
   assert.deepStrictEqual([...history.required].sort(), [...HISTORY_TOOLS].sort());
   assert.strictEqual(history.required.length, 52);
   assert.strictEqual(history.floor, "history-reads");
-  assert.strictEqual(history.released, false);
+  assert.strictEqual(history.released, true);
   // Production orders its builds: 1.0.397 to 1.0.404 are the nine, 1.0.405 to 1.0.411 the fourteen, 1.0.412 to 1.0.414 the fifteen,
   // 1.0.415 the 23, 1.0.416 and 1.0.417 (production on 2026-12-08) the 37, 1.0.418 to 1.0.428 the 45, and 1.0.429 on the 47.
   for (const v of ["1.0.397", "production-v1.0.400", PRE_MEDIA.production]) assert.deepStrictEqual(expectedToolsForCloudVersion("production", v).required, u6.required, v);

@@ -105,7 +105,6 @@
     {
       "name": "history-reads",
       "production": "1.0.433",
-      "released": false,
       "required": ["listContentItems", "getContentItem", "getMentionAliases", "insertContentItem", "updateContentItem", "updateContentItemFields", "retractContentItem", "getMediaAssetQuota", "listMediaAssets", "getMediaAsset", "createMediaAsset", "completeMediaAsset", "listRequests", "getRequest", "listSchedules", "getScheduleById", "createSchedule", "updateSchedule", "getOrgSchedulePause", "getOrgScheduleStop", "updateOrgSchedulePause", "updateOrgScheduleStop", "getActivityResult", "listActivityMetrics", "listContentMetrics", "listFollowerMetrics", "listFollowerHistory", "listFollowerDemographics", "listRuns", "getRunSummary", "listRunKinds", "listMetricSubjects", "listMetricDefinitions", "listActivities", "listMetricRollups", "listMetricTotals", "getEvents", "getProfiles", "getProfileById", "getProfileConnections", "getProfileConnectionMappings", "getWorkspaces", "getWorkspaceById", "getProfilesOfWorkspace", "getConnections", "getDesktopConnectionsOfOrganization", "getPlatformSessions", "getChromeProfileMappings", "getUser", "getOrgs", "getFeaturesByOrganization", "getEntitlementSummary"],
       "optional": []
     }
