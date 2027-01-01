@@ -50,6 +50,10 @@ launcher's, which every listing file follows.
   download, parse and hash every vendored file before writing any of them, so
   a failed refresh leaves the tree as it was (#167, #168).
 
+- Claude plugin README: says what to ask, which requests change something,
+  and what the plugin sends and where, including media uploads to the
+  person's own Google Drive (#5).
+
 ## 1.5.1
 
 - Hosted gateway: allow trace headers in hosted CORS preflight (#140).
