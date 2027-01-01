@@ -102,9 +102,11 @@ What crosses the Worker, both ways, is filtered by an allowlist:
   [Cloud contract](#cloud-contract)). A browser `Accept: text/html` therefore
   does not become a `502` (`blowhorn-mcp-1013`). A GET that carries a usable
   Bearer token, and every POST and DELETE, are still forwarded.
-- **Bodies.** An answer is streamed to the client as it arrives, never
-  buffered, and the 20 s timeout covers only the status and headers, so a
-  long-lived event stream is not cut. A request body is read once, bounded at
+- **Bodies.** An answer is streamed to the client as it arrives. The 20 s
+  upstream deadline includes the full JSON body. If a JSON reply has already
+  started streaming to the client when the deadline expires, the gateway
+  ends the stream with a timeout error. For long-lived event streams, the
+  deadline covers only the status and headers. A request body is read once, bounded at
   1 MB (else `413`, and the read stops at the cap) and in time (the whole read
   has the same 20 s; else `408`, `blowhorn-mcp-1014`, nothing sent to Cloud),
   and sent on as the exact bytes received. Bodies are uncompressed JSON only:
@@ -137,8 +139,8 @@ What crosses the Worker, both ways, is filtered by an allowlist:
 When Cloud cannot be reached the Worker answers a JSON-RPC internal error
 (`-32603`) whose `data` is the failure's ErrorDefinition: `502`
 (`blowhorn-mcp-1011`) when the connection fails, `504` (`blowhorn-mcp-1012`)
-when Cloud has not started to answer in 20 s, `502` (`blowhorn-mcp-1013`) for
-a redirect.
+when the upstream deadline expires before a reply is forwarded, and `502`
+(`blowhorn-mcp-1013`) for a redirect.
 
 ### Connect a client
 

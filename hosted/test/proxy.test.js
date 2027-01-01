@@ -393,6 +393,66 @@ test("Cloud not answering within 20 s is a 504 with blowhorn-mcp-1012, and the u
   assert.strictEqual(signal.aborted, true);
 });
 
+test("a stalled JSON response is cancelled at the original upstream deadline", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let respond;
+  let upstreamSignal;
+  let cancelled = false;
+  const calls = mockFetch(t, (_url, { signal }) => {
+    upstreamSignal = signal;
+    return new Promise((resolve) => { respond = resolve; });
+  });
+
+  const pending = worker.fetch(post(initialize, auth), ENV, {});
+  while (calls.length === 0) await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(TIMEOUT_MS - 1);
+  const chunk = new TextEncoder().encode('{"jsonrpc":"2.0",');
+  respond(new Response(new ReadableStream({
+    start(controller) { controller.enqueue(chunk); },
+    cancel() { cancelled = true; },
+  }), { headers: { "Content-Type": "application/json; charset=utf-8" } }));
+
+  const response = await pending;
+  assert.strictEqual(response.status, 200);
+  const reader = response.body.getReader();
+  assert.deepStrictEqual((await reader.read()).value, chunk);
+  assert.strictEqual(upstreamSignal.aborted, false);
+
+  t.mock.timers.tick(1);
+  assert.strictEqual(upstreamSignal.aborted, true);
+  await assert.rejects(reader.read(), /upstream response timed out/);
+  assert.strictEqual(cancelled, true);
+});
+
+test("a complete JSON answer keeps its bytes and clears the upstream deadline", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const json = '{"jsonrpc":"2.0", "id":1, "result":{}}';
+  const calls = mockFetch(t, () => new Response(json, {
+    headers: { "Content-Type": "application/json", "Mcp-Session-Id": "s-1" },
+  }));
+
+  const response = await worker.fetch(post(initialize, auth), ENV, {});
+  assert.strictEqual(response.status, 200);
+  assert.strictEqual(response.headers.get("Mcp-Session-Id"), "s-1");
+  assert.strictEqual(await response.text(), json);
+  t.mock.timers.tick(TIMEOUT_MS * 2);
+  assert.strictEqual(calls[0].init.signal.aborted, false);
+});
+
+test("cancelling a JSON reply clears the upstream deadline", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let cancellation;
+  const calls = mockFetch(t, () => new Response(new ReadableStream({
+    cancel(reason) { cancellation = reason; },
+  }), { headers: { "Content-Type": "application/json" } }));
+
+  const response = await worker.fetch(post(initialize, auth), ENV, {});
+  await response.body.cancel("client disconnected");
+  assert.strictEqual(cancellation, "client disconnected");
+  t.mock.timers.tick(TIMEOUT_MS * 2);
+  assert.strictEqual(calls[0].init.signal.aborted, false);
+});
+
 test("a streamed answer is passed through as it arrives, and the 20 s timeout covers only the headers", async (t) => {
   const cloud = fakeCloud({ legacyTokens: [TOKEN], sse: true });
   t.mock.timers.enable({ apis: ["setTimeout"] });

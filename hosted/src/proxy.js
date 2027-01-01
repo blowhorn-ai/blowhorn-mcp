@@ -23,7 +23,8 @@
  *    Location, no Access-Control-*: the Worker applies its own CORS.
  *  - A redirect from Cloud is never followed and never passed on: 502.
  *  - The answer's body is streamed, never buffered. The 20 s timeout covers
- *    the status and headers only, so a long-lived SSE stream is not cut.
+ *    the status, headers and JSON body. For SSE it covers only the status and
+ *    headers so a long-lived event stream is not cut.
  *  - The request body goes out as the exact bytes received.
  */
 import pkg from "../package.json" with { type: "json" };
@@ -154,7 +155,7 @@ export function returnHeaders(upstream) {
   return out;
 }
 
-/** The client did not finish sending its body within the read budget. */
+/** A request or response body did not finish within its read budget. */
 export class BodyTimeoutError extends Error {}
 
 /**
@@ -202,6 +203,50 @@ export async function readBounded(request, max = MAX_REQUEST_BYTES, timeoutMs = 
   return out.buffer;
 }
 
+// Keep JSON streaming while bounding the full reply. Error the downstream
+// stream explicitly and cancel the reader, even if the upstream fetch has
+// already resolved or the downstream consumer is between reads.
+function jsonWithDeadline(body, signal, timer) {
+  const reader = body.getReader();
+  let timedOut;
+  let finished = false;
+  const finish = () => {
+    finished = true;
+    clearTimeout(timer);
+    signal.removeEventListener("abort", timedOut);
+  };
+  return new ReadableStream({
+    start(stream) {
+      timedOut = () => {
+        finish();
+        stream.error(signal.reason);
+        void reader.cancel(signal.reason).catch(() => {});
+      };
+      signal.addEventListener("abort", timedOut, { once: true });
+    },
+    async pull(stream) {
+      try {
+        const { done, value } = await reader.read();
+        if (finished) return;
+        if (done) {
+          finish();
+          stream.close();
+        } else {
+          stream.enqueue(value);
+        }
+      } catch (error) {
+        if (finished) return;
+        finish();
+        stream.error(error);
+      }
+    },
+    cancel(reason) {
+      finish();
+      return reader.cancel(reason);
+    },
+  });
+}
+
 /**
  * Carries one request to Cloud. Resolves to `{ response }` (Cloud's answer,
  * its body still a stream) or `{ failure }`, one of the outcomes in
@@ -210,24 +255,30 @@ export async function readBounded(request, max = MAX_REQUEST_BYTES, timeoutMs = 
  */
 export async function forward({ base, path, method, headers, body, fetchImpl = globalThis.fetch }) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(new BodyTimeoutError("upstream response timed out")), TIMEOUT_MS);
   let upstream;
   try {
     upstream = await fetchImpl(`${base}${path}`, { method, headers, body, redirect: "manual", signal: controller.signal });
   } catch (err) {
-    return { failure: controller.signal.aborted ? "upstream_timeout" : "upstream_unreachable", error: err?.name ?? "Error" };
-  } finally {
     clearTimeout(timer);
+    return { failure: controller.signal.aborted ? "upstream_timeout" : "upstream_unreachable", error: err?.name ?? "Error" };
   }
   if (upstream.status >= 300 && upstream.status < 400) {
+    clearTimeout(timer);
     // Release the connection; nothing from a redirect is read or passed on.
     await upstream.body?.cancel().catch(() => {});
     return { failure: "upstream_redirect", error: String(upstream.status) };
   }
   if (upstream.status < 200 || upstream.status > 599) {
+    clearTimeout(timer);
     await upstream.body?.cancel().catch(() => {});
     return { failure: "upstream_unreachable", error: "status" };
   }
+  const mediaType = upstream.headers.get("Content-Type")?.split(";", 1)[0].trim().toLowerCase();
+  if (upstream.body && (mediaType === "application/json" || mediaType?.endsWith("+json"))) {
+    return { response: new Response(jsonWithDeadline(upstream.body, controller.signal, timer), upstream) };
+  }
+  clearTimeout(timer);
   return { response: upstream };
 }
 
